@@ -12,6 +12,7 @@
 import { useEffect, useRef } from 'react';
 import { Animated, Easing } from 'react-native';
 import { MOTION } from '@dustnote/shared';
+import { useReducedMotionStore } from '../state/reduced-motion';
 
 /** 与 shared 的 MOTION 对齐，组件直接用它而不是各自手写毫秒数 */
 export const MOTION_MS = MOTION;
@@ -44,7 +45,8 @@ export const MOTION_EASING: (t: number) => number =
 export function timingConfig(toValue: number, duration: number = MOTION.med) {
   return {
     toValue,
-    duration,
+    // 降低动效开启时时长归零：RN 没有 CSS 媒体查询，显式开关由设置页控制
+    duration: useReducedMotionStore.getState().enabled ? 0 : duration,
     easing: MOTION_EASING,
     useNativeDriver: true,
   };

@@ -281,6 +281,7 @@ const zhCN = {
     material_flat: '实色',
     theme_dark: '深色',
     theme_auto: '跟随系统',
+    reduced_motion: '降低动效',
     app_mode_section: '应用模式',
     current_mode: '当前模式',
     mode_standalone: '单机模式',

@@ -283,6 +283,7 @@ const en = {
     material_flat: 'Solid',
     theme_dark: 'Dark',
     theme_auto: 'Auto',
+    reduced_motion: 'Reduce motion',
     app_mode_section: 'App Mode',
     current_mode: 'Current mode',
     mode_standalone: 'Standalone',

@@ -72,6 +72,7 @@ import { setup2fa, enable2fa, disable2fa, get2faStatus } from '../lib/totp-clien
 import type { CheckUpdateResult } from '@dustnote/shared';
 import { resolveBaseUrl } from '../lib/mode-store';
 import { useAutoLockStore } from '../state/auto-lock';
+import { useReducedMotionStore } from '../state/reduced-motion';
 import { api, buildClientHeaders } from '../api';
 import { Icon } from '../components/Icon';
 
@@ -104,6 +105,8 @@ export function SettingsScreen() {
   const setLanguage = useLanguageStore((s) => s.setLanguage);
   const autoLock = useAutoLockStore((s) => s.minutes);
   const setAutoLock = useAutoLockStore((s) => s.setMinutes);
+  const reducedMotion = useReducedMotionStore((s) => s.enabled);
+  const setReducedMotion = useReducedMotionStore((s) => s.setEnabled);
 
   const MATERIAL_OPTIONS = [
     { value: 'glass' as const, key: 'settings.material_glass' },
@@ -1048,6 +1051,11 @@ export function SettingsScreen() {
             );
           })}
         </View>
+        {/* 降低动效（A11Y）：RN 没有 CSS 媒体查询，显式开关由 lib/motion 消费 */}
+        <View style={[styles.switchRow, { marginTop: 10 }]}>
+          <Text style={styles.rowLabel}>{t('settings.reduced_motion')}</Text>
+          <Switch value={reducedMotion} onValueChange={setReducedMotion} />
+        </View>
       </Section>
 
       <Section title={t('settings.language_section')} colors={colors}>
@@ -1619,7 +1627,12 @@ function makeStyles(c: ReturnType<typeof useColors>) {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      // 与 row / modeRow 同一套内边距与分隔线：此前只有上下内边距，
+      // 开关行比同页其它行更贴边，卡片里出现两种边距
+      paddingHorizontal: 14,
       paddingVertical: 12,
+      borderTopColor: c.border,
+      borderTopWidth: 1,
     },
     row: {
       flexDirection: 'row',

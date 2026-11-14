@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { MOTION } from '@dustnote/shared';
 import { MOTION_EASING, MOTION_MS, parseCubicBezier, timingConfig } from './motion';
+import { useReducedMotionStore } from '../state/reduced-motion';
 
 describe('motion', () => {
   it('时长与 shared 的 MOTION 完全一致（同一份来源）', () => {
@@ -19,6 +20,14 @@ describe('motion', () => {
   it('所有动画都走原生驱动', () => {
     expect(timingConfig(0).useNativeDriver).toBe(true);
     expect(timingConfig(1, 0).useNativeDriver).toBe(true);
+  });
+
+  it('降低动效开启 → 时长归零（动画变为瞬时，仍走原生驱动）', () => {
+    useReducedMotionStore.setState({ enabled: true });
+    expect(timingConfig(1).duration).toBe(0);
+    expect(timingConfig(1).useNativeDriver).toBe(true);
+    useReducedMotionStore.setState({ enabled: false });
+    expect(timingConfig(1).duration).toBe(MOTION.med);
   });
 
   it('曲线由 shared 的 cubic-bezier 解析而来，不是另抄一份', () => {
