@@ -84,7 +84,8 @@ export function ModeSelectScreen() {
     try {
       // 独立测试客户端：直接用输入的 URL，不经过 mode-store / resolveBaseUrl。
       // 旧实现「先 setServerUrl 再走 api 单例」依赖 resolveBaseUrl 读到的 mode，
-      // 但首装时 mode 尚为 standalone → 请求打到 localhost:3210 假失败（真机实测）。
+      // 但首装时 mode 尚为 standalone → 请求打到写死的 localhost:3210 假失败
+      // （真机实测）。该占位地址已删除，resolveBaseUrl 现在对 standalone 直接抛错。
       const deviceId = await getDeviceId();
       const client = new ApiClient({
         baseUrl: `${trimmed.replace(/\/+$/, '')}/api/v1`,

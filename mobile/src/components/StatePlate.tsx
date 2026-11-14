@@ -9,12 +9,13 @@
  * useColors()（主题引擎算出来的对比度安全的值），不能像 ErrorBoundary 那样硬写
  * '#16A34A'——那正是深色档下白字只有 1.75:1 的成因。
  */
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Text, View } from 'react-native';
 import type { ReactNode } from 'react';
 import { ILL_SIZES, type IconName, type IllName, type IllSize } from '@dustnote/shared';
 import { Icon } from './Icon';
 import { Illustration } from './Illustration';
 import { useColors } from '../theme';
+import { useFadeIn } from '../lib/motion';
 
 export type StateTone = 'info' | 'guide' | 'danger';
 export type StatePlateSize = 'plate' | 'card';
@@ -54,19 +55,24 @@ export function StatePlate({
   const c = useColors();
   const t = TILE[size];
   const toneColor = tone === 'danger' ? c.danger : tone === 'guide' ? c.accentText : c.muted;
+  // 淡入走原生驱动（opacity 支持），空态↔错误态切换时重放一次
+  const opacity = useFadeIn(tone);
   /*
    * 插画的墨色另算：guide 不跟随强调色（那会染整张，违反规则 2），
    * 只有 danger 整张发红。与 web 的 ILL_INK 同口径。
    */
   const illInk = tone === 'danger' ? c.danger : c.muted;
   return (
-    <View
-      style={{
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: size === 'plate' ? 48 : 32,
-        paddingHorizontal: 24,
-      }}
+    <Animated.View
+      style={[
+        {
+          opacity,
+          alignItems: 'center',
+          justifyContent: 'center',
+          paddingVertical: size === 'plate' ? 48 : 32,
+          paddingHorizontal: 24,
+        },
+      ]}
     >
       {/*
        * 外框尺寸由当前档位决定，且 busy / 插画 / 图标三种都要占同一个盒：
@@ -136,7 +142,7 @@ export function StatePlate({
           {actions}
         </View>
       ) : null}
-    </View>
+    </Animated.View>
   );
 }
 

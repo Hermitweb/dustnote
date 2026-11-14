@@ -36,6 +36,7 @@ import { errorText } from '../lib/error-text';
 import { useColors } from '../theme';
 import { Icon } from '../components/Icon';
 import { StatePlate } from '../components/StatePlate';
+import { LONG_LIST_PERF } from '../lib/list-perf';
 
 interface NotePlaintext {
   title: string;
@@ -191,6 +192,7 @@ export function TrashScreen() {
       <FlatList
         data={notes}
         keyExtractor={(item) => item.id}
+        {...LONG_LIST_PERF}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} />}
         ListEmptyComponent={<StatePlate illust="plain" title={t('trash.empty')} />}
         renderItem={({ item }) => (

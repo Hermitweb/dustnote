@@ -5,10 +5,10 @@
  *
  * baseUrl 动态解析：
  * - 联机模式：从 mode-store 读取 serverUrl（用户在设置页配置）
- * - 单机模式 / 未配置：回退到 DEFAULT_BASE_URL（默认 localhost:3210，真机调试用 adb reverse 转发）
+ * - 单机模式 / 未配置：resolveBaseUrl() 直接抛可翻译错误（见 mode-store.ts）
  *
- * 注意：单机模式下不应调用此客户端（应使用 local-repo），但保留回退能力以兼容现有页面，
- * 批次6 路由改造后会按模式分流到对应 repository。
+ * 注意：单机模式的数据在 local-repo，不应调用此客户端；下面的拦截器每次请求都会
+ * 重新解析 baseUrl，所以误用会立刻得到明确的「未配置」错误，而不是打到伪地址。
  */
 
 import { ApiClient, type ClientChannel, type ClientPlatform } from '@dustnote/shared';

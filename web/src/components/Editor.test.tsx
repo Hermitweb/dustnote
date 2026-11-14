@@ -140,7 +140,7 @@ describe('Editor', () => {
     H.filterSlashCommands.mockReturnValue([]);
   });
 
-  it('未选中笔记 → 渲染空态（editor.empty / 提示新建）', async () => {
+  it('未选中笔记 → 渲染空态（editor.empty_content / 提示新建）', async () => {
     const { unmount, container } = render(<Editor />);
     await vi.waitFor(
       () => {

@@ -59,7 +59,20 @@ describe('getDb / closeDb', () => {
     expect(db.pragma('journal_mode', { simple: true })).toBe('wal');
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
     expect(db.pragma('busy_timeout', { simple: true })).toBe(5000);
+    // 空闲页增量回收：新建库是 0（NONE），getDb 应补齐 auto_vacuum=INCREMENTAL(2)
+    expect(db.pragma('auto_vacuum', { simple: true })).toBe(2);
     closeDb();
+  });
+
+  it('重开既有库 → 已是 INCREMENTAL，不重复做一次性全量 VACUUM', async () => {
+    const first = await loadDb();
+    first.getDb();
+    first.closeDb();
+    // 第二次打开：文件头里已是 2，getDb 走不到补 VACUUM 的分支
+    const second = await loadDb();
+    const db = second.getDb();
+    expect(db.pragma('auto_vacuum', { simple: true })).toBe(2);
+    second.closeDb();
   });
 
   it('多次 getDb → 返回同一实例（单例）', async () => {

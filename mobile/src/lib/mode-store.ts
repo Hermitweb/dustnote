@@ -20,8 +20,18 @@ import i18n from './i18n';
 
 const STORAGE_KEY = MODE_STORAGE_KEY;
 
-/** 默认 baseUrl：联机模式下未配置 serverUrl 时的回退值（真机调试用 adb reverse 转发） */
-export const DEFAULT_BASE_URL = 'http://localhost:3210/api/v1';
+/**
+ * 未配置时的 baseUrl 占位：**留空，不再伪造地址**。
+ *
+ * 这里曾经写死 `http://localhost:3210/api/v1`。真机首装时 mode 仍是
+ * standalone，请求会真打到这个地址再失败——它既是死数据占位，又让
+ * 「未配置服务器」与「服务器连不上」在日志里长得一模一样（见
+ * ModeSelectScreen 的「测试连接」注释）。生产环境不存在这个端口，
+ * 留着只会误导排查。
+ *
+ * 取用方一律走 resolveBaseUrl()：它由模式决定是抛可翻译错误还是拼真实地址。
+ */
+export const DEFAULT_BASE_URL = '';
 
 function load(): Partial<ModeState> | null {
   // AsyncStorage 是异步的：起步用默认值，hydrate() 里再覆盖
@@ -79,21 +89,20 @@ export function getCurrentMode(): ModeState {
 /**
  * 解析当前应使用的 baseUrl：
  * - online 模式且 serverUrl 非空 → `${serverUrl}/api/v1`
- * - online 模式且 serverUrl 为空 → 抛出错误（联机模式必须配置服务器地址）
- * - standalone 模式 → DEFAULT_BASE_URL
+ * - 其余情况（standalone，或 online 但未配置 serverUrl）→ 抛出可翻译错误
  *
  * serverUrl 期望是不含 /api/v1 后缀的根地址（如 'http://192.168.1.10:3210'）；
  * 若用户已包含 /api/v1 则直接使用。
  */
 export function resolveBaseUrl(): string {
   const { mode, serverUrl } = getCurrentMode();
-  if (mode === 'online') {
-    if (!serverUrl) {
-      throw new Error(i18n.t('common.server_not_configured'));
-    }
-    // 与 miniprogram 端一致：先去除尾部斜杠，避免用户输入 http://host:3210/ 时拼出 //api/v1
-    const trimmed = serverUrl.replace(/\/+$/, '');
-    return trimmed.endsWith('/api/v1') ? trimmed : `${trimmed}/api/v1`;
+  // 单机模式的数据在本地 repo（LocalRepository），根本没有服务端可连；
+  // online 模式缺 serverUrl 同理。两种情况都直接抛可翻译错误，不再回退到伪地址——
+  // 否则「未配置」会被误报成「网络故障」，真机排查时极易被带偏。
+  if (mode !== 'online' || !serverUrl) {
+    throw new Error(i18n.t('common.server_not_configured'));
   }
-  return DEFAULT_BASE_URL;
+  // 与 miniprogram 端一致：先去除尾部斜杠，避免用户输入 http://host:3210/ 时拼出 //api/v1
+  const trimmed = serverUrl.replace(/\/+$/, '');
+  return trimmed.endsWith('/api/v1') ? trimmed : `${trimmed}/api/v1`;
 }

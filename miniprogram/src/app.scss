@@ -1046,12 +1046,24 @@ page {
   position: absolute;
   left: 50%;
   bottom: 0;
-  transform: translateX(-50%);
+  /* 60fps：指示条只动 transform（合成层），不碰 width（每帧触发 layout）。
+     原来的 transition: width 实际是死代码——宽度恒为 36rpx，从没有状态去改它；
+     顺手换成一条入场动画，切标签时有一条跟手的生长反馈。 */
+  transform: translateX(-50%) scaleX(0);
+  transform-origin: center;
   width: 36rpx;
   height: 4rpx;
   background: var(--primary-strong);
   border-radius: 2rpx 2rpx 0 0;
-  transition: width var(--duration-med);
+  animation: tab-indicator-in var(--duration-med) var(--ease) forwards;
+}
+@keyframes tab-indicator-in {
+  from {
+    transform: translateX(-50%) scaleX(0);
+  }
+  to {
+    transform: translateX(-50%) scaleX(1);
+  }
 }
 
 /* ========== 文件夹筛选条 ========== */
@@ -1647,6 +1659,8 @@ page {
 
 /* 极光漂移：内联层放大到视口外，靠 transform 动画缓移，H5/weapp 均支持 */
 .glass-aurora {
+  /* 提升为独立合成层：这条动画是常驻的，不能每帧回去Layout/Paint */
+  will-change: transform;
   animation: mn-glass-drift 24s ease-in-out infinite alternate;
 }
 @keyframes mn-glass-drift {

@@ -55,6 +55,7 @@ import { useResponsiveLayout } from '../lib/useResponsiveLayout';
 import { Icon } from '../components/Icon';
 import { StatePlate } from '../components/StatePlate';
 import { loadTemplates, resolveTemplateContent } from '../lib/templates';
+import { LONG_LIST_PERF } from '../lib/list-perf';
 
 interface NotePlaintext {
   title: string;
@@ -517,6 +518,7 @@ export function NotesListScreen() {
       <FlatList
         data={filtered}
         keyExtractor={(item) => item.id}
+        {...LONG_LIST_PERF}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} />}
         ListEmptyComponent={
           error ? (

@@ -30,6 +30,7 @@ import { parseEnvelope } from '../lib/envelope';
 import { useColors } from '../theme';
 import { Icon } from '../components/Icon';
 import { StatePlate } from '../components/StatePlate';
+import { LONG_LIST_PERF } from '../lib/list-perf';
 
 interface ShareItem {
   id: string;
@@ -173,6 +174,7 @@ export function SharesScreen() {
         <FlatList
           data={shares}
           keyExtractor={(item) => item.id}
+          {...LONG_LIST_PERF}
           ListEmptyComponent={
             <View style={styles.center}>
               <Icon name="link" size={40} color={colors.muted} />

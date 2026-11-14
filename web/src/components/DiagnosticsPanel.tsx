@@ -71,10 +71,10 @@ export function DiagnosticsPanel() {
       {usage.quota > 0 && (
         <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-surface-bg">
           <div
-            className={`h-full rounded-full transition-[width] ${
+            className={`h-full origin-left rounded-full transition-transform duration-med ${
               isWarning ? 'bg-warning-soft0' : 'bg-accent'
             }`}
-            style={{ width: `${Math.min(100, usage.usagePercent)}%` }}
+            style={{ transform: `scaleX(${Math.min(100, usage.usagePercent) / 100})` }}
           />
         </div>
       )}

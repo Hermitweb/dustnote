@@ -19,6 +19,8 @@ const INTERVAL_MS = config.backupIntervalHours * 3_600_000;
 const FIRST_RUN_DELAY_MS = 60 * 1000;
 /** 每 N 次每日维护做一次 VACUUM（物理回收软删/已删页，审计 LIFE-022） */
 const VACUUM_EVERY_RUNS = 7;
+/** 每次维护最多从空闲链表回收的页数：有界，避免一次腾空整张空闲表 */
+const VACUUM_BATCH_PAGES = 200;
 
 /** 备份失败必须升级告警（审计 M2）：仅 logger.error 无人盯着就是静默丢备份。 */
 function onBackupFailure(where: string, err: unknown): void {
@@ -32,41 +34,54 @@ function onBackupFailure(where: string, err: unknown): void {
 let timer: ReturnType<typeof setInterval> | null = null;
 let firstTimer: ReturnType<typeof setTimeout> | null = null;
 let dailyRunCount = 0;
+/** 单飞：上一次备份没结束就跳过本轮，避免重叠执行（备份耗时长于间隔时会堆叠） */
+let backupInFlight = false;
 
 /** SQLite 例行维护（审计 LIFE-022）：checkpoint 收缩 WAL；周期性 VACUUM 物理回收 */
 function sqliteMaintenance(): void {
   try {
     getDb().pragma('wal_checkpoint(TRUNCATE)');
     if (dailyRunCount % VACUUM_EVERY_RUNS === 0) {
-      getDb().exec('VACUUM');
-      logger.info('SQLite VACUUM 完成（软删/已删数据物理回收）');
+      // 全量 VACUUM 独占库 + 重写整个文件，大库上等于一次请求停顿。
+      // db.ts 已开 auto_vacuum=INCREMENTAL，这里用有界的 incremental_vacuum
+      // 分批放页（每次 200 页），把锁库时间摊到多次维护里。
+      getDb().pragma(`incremental_vacuum(${VACUUM_BATCH_PAGES})`);
+      logger.info('SQLite 空闲页回收完成（incremental_vacuum，分批）');
     }
   } catch (err) {
     logger.warn({ err }, 'SQLite 例行维护失败（不影响服务）');
   }
 }
 
+/** 跑一次备份并收尾维护；重叠时直接跳过，不并发 */
+function runScheduledBackup(where: string): void {
+  if (backupInFlight) {
+    logger.warn({ where }, '上一次备份尚未结束，本轮跳过（备份不重叠执行）');
+    return;
+  }
+  backupInFlight = true;
+  void runBackup()
+    .then(() => backupRunsTotal.inc({ result: 'ok' }))
+    .catch((err) => {
+      backupRunsTotal.inc({ result: 'fail' });
+      onBackupFailure(where, err);
+    })
+    .finally(() => {
+      backupInFlight = false;
+      sqliteMaintenance();
+    });
+}
+
 export function startBackupSchedule(): void {
   if (timer) return;
   firstTimer = setTimeout(() => {
-    void runBackup()
-      .then(() => backupRunsTotal.inc({ result: 'ok' }))
-      .catch((err) => {
-        backupRunsTotal.inc({ result: 'fail' });
-        onBackupFailure('启动', err);
-      });
+    runScheduledBackup('启动');
   }, FIRST_RUN_DELAY_MS);
   if (typeof firstTimer.unref === 'function') firstTimer.unref();
 
   timer = setInterval(() => {
     dailyRunCount += 1;
-    void runBackup()
-      .then(() => backupRunsTotal.inc({ result: 'ok' }))
-      .catch((err) => {
-        backupRunsTotal.inc({ result: 'fail' });
-        onBackupFailure('每日', err);
-      })
-      .finally(() => sqliteMaintenance());
+    runScheduledBackup('每日');
   }, INTERVAL_MS);
   if (typeof timer.unref === 'function') timer.unref();
   logger.info({ intervalHours: INTERVAL_MS / 3_600_000 }, '自动备份调度已启动');

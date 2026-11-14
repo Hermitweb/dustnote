@@ -78,6 +78,21 @@ export function getDb(): DatabaseType {
   db.pragma('foreign_keys = ON');
   db.pragma('synchronous = NORMAL');
   db.pragma('busy_timeout = 5000');
+  /**
+   * 空闲页改为增量回收（性能调度）：`auto_vacuum=INCREMENTAL` 之后，维护只做
+   * 有界的 `PRAGMA incremental_vacuum(N)`，而不必定期全量 `VACUUM`——后者要
+   * 独占库并重写整个文件，库一大就是一次可感知的请求停顿。
+   * 该开关只有等一次 VACUUM 才真正写进文件头，所以这里检测不到就补一次性的
+   * 整理（发生在启动期、尚未接流量）；已经是的库直接跳过。
+   */
+  if ((db.pragma('auto_vacuum', { simple: true }) as number) !== 2) {
+    db.pragma('auto_vacuum = INCREMENTAL');
+    db.exec('VACUUM');
+    logger.info(
+      { dbPath },
+      '已启用 auto_vacuum=INCREMENTAL（本次启动补做一次全量 VACUUM 使其生效）'
+    );
+  }
 
   dbInstance = db;
   logger.info({ dbPath }, 'SQLite 连接已建立');

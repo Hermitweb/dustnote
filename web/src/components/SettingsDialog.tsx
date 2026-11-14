@@ -1000,8 +1000,8 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                       </div>
                       <div className="h-2 overflow-hidden rounded-full bg-surface-bg">
                         <div
-                          className="h-full rounded-full bg-accent transition-[width]"
-                          style={{ width: `${updateProgress}%` }}
+                          className="h-full origin-left rounded-full bg-accent transition-transform duration-med"
+                          style={{ transform: `scaleX(${updateProgress / 100})` }}
                         />
                       </div>
                     </div>

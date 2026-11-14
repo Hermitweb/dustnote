@@ -1,96 +1,22 @@
 /**
- * 斜杠命令系统
+ * 斜杠命令（web 端胶水）
  *
  * 在编辑器中输入 `/` 时弹出命令菜单，快速插入内容。
- * 文案一律走词典 key，渲染时按当前语言取词，切换语言无需重建列表。
+ * 命令表本身是产品定义、与平台无关，已收敛到 @dustnote/shared
+ * （shared/src/slash-commands.ts，三端唯一一份）——此前 web / 安卓 / 小程序
+ * 各抄一份，小程序那份少了 `table`。这里只负责把 i18next 实例注入进去。
  */
 
-import type { IconName } from '@dustnote/shared';
 import i18n from './i18n';
+import {
+  SLASH_COMMANDS,
+  filterSlashCommands as filterShared,
+  resolveSlashCommand as resolveShared,
+  type SlashCommand,
+} from '@dustnote/shared';
 
-export interface SlashCommand {
-  id: string;
-  /** 命令名词典 key */
-  labelKey: string;
-  /** 说明词典 key */
-  descKey: string;
-  icon: IconName;
-  /** 插入的内容（支持 {{date}}、{{time}}、{{c1..c3}} 占位符） */
-  insert: string;
-}
-
-export const SLASH_COMMANDS: SlashCommand[] = [
-  {
-    id: 'date',
-    labelKey: 'slash.date',
-    descKey: 'slash.desc_date',
-    icon: 'calendar',
-    insert: '{{date}}',
-  },
-  {
-    id: 'datetime',
-    labelKey: 'slash.datetime',
-    descKey: 'slash.desc_datetime',
-    icon: 'clock',
-    insert: '{{date}} {{time}}',
-  },
-  {
-    id: 'heading',
-    labelKey: 'slash.heading',
-    descKey: 'slash.desc_heading',
-    icon: 'note',
-    insert: '## ',
-  },
-  {
-    id: 'list',
-    labelKey: 'slash.list',
-    descKey: 'slash.desc_list',
-    icon: 'clipboard',
-    insert: '- ',
-  },
-  {
-    id: 'todo',
-    labelKey: 'slash.todo',
-    descKey: 'slash.desc_todo',
-    icon: 'check',
-    insert: '- [ ] ',
-  },
-  {
-    id: 'code',
-    labelKey: 'slash.code',
-    descKey: 'slash.desc_code',
-    icon: 'desktop',
-    insert: '```\n\n```',
-  },
-  {
-    id: 'quote',
-    labelKey: 'slash.quote',
-    descKey: 'slash.desc_quote',
-    icon: 'quote',
-    insert: '> ',
-  },
-  {
-    id: 'divider',
-    labelKey: 'slash.divider',
-    descKey: 'slash.desc_divider',
-    icon: 'minus',
-    insert: '\n---\n',
-  },
-  {
-    id: 'table',
-    labelKey: 'slash.table',
-    descKey: 'slash.desc_table',
-    icon: 'overview',
-    insert: '| {{c1}} | {{c2}} | {{c3}} |\n| --- | --- | --- |\n| | | |',
-  },
-  {
-    id: 'link',
-    labelKey: 'slash.link',
-    descKey: 'slash.desc_link',
-    icon: 'link',
-    insert: '[[',
-  },
-];
+export type { SlashCommand };
+export { SLASH_COMMANDS };
 
 /** 取当前语言的命令名（供渲染与过滤共用，避免两处各写一套取词） */
 export function slashLabel(cmd: SlashCommand): string {
@@ -102,28 +28,11 @@ export function slashDescription(cmd: SlashCommand): string {
   return i18n.t(cmd.descKey);
 }
 
-/**
- * 处理斜杠命令占位符替换
- */
+/** 占位符替换（列名文案由 shared 的表注入 i18n 取词） */
 export function resolveSlashCommand(insert: string): string {
-  const now = new Date();
-  const date = now.toISOString().split('T')[0]!;
-  const time = now.toTimeString().split(' ')[0]!.slice(0, 5);
-  return insert
-    .replace(/\{\{date\}\}/g, date)
-    .replace(/\{\{time\}\}/g, time)
-    .replace(/\{\{c1\}\}/g, i18n.t('slash.col1'))
-    .replace(/\{\{c2\}\}/g, i18n.t('slash.col2'))
-    .replace(/\{\{c3\}\}/g, i18n.t('slash.col3'));
+  return resolveShared(insert, (key) => i18n.t(key));
 }
 
-/**
- * 过滤斜杠命令列表
- */
 export function filterSlashCommands(query: string): SlashCommand[] {
-  const q = query.toLowerCase();
-  if (!q) return SLASH_COMMANDS;
-  return SLASH_COMMANDS.filter(
-    (cmd) => slashLabel(cmd).toLowerCase().includes(q) || cmd.id.includes(q)
-  );
+  return filterShared(query, slashLabel);
 }

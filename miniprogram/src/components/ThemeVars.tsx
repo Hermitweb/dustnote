@@ -71,14 +71,49 @@ export function ThemeVars() {
 
   // 导航栏随应用主题（非系统）。systemDark 也入 deps：系统深浅切换时
   // darkmode 原生行为会用 theme.json 重置导航栏，手动偏好需重新声明。
-  // 延迟重试：页面刚挂载时原生导航栏可能尚未就绪，过早调用会被静默丢弃。
+  // 重试策略（性能调度）：页面刚挂载时原生导航栏可能尚未就绪，过早调用会被静默
+  // 丢弃，所以第一次失败后要补；但**成功即停 + 指数退避**，不像从前那样无论
+  // 成败都固定再打 4 次（300/1200/3000/6000ms）——每次主题切换白调 5 次原生 API。
   // weapp 直调 wx 原生 API——Taro 封装层在部分启动时序下会静默丢调用
   useEffect(() => {
-    const apply = () => {
+    let stopped = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let graceTimer: ReturnType<typeof setTimeout> | null = null;
+    /** 指数退避：300 → 600 → 1200 → 2400ms，最多补 4 次 */
+    const RETRY_DELAYS_MS = [300, 600, 1200, 2400];
+    let attempt = 0;
+
+    const clearTimers = () => {
+      if (retryTimer) clearTimeout(retryTimer);
+      if (graceTimer) clearTimeout(graceTimer);
+      retryTimer = null;
+      graceTimer = null;
+    };
+
+    const run = () => {
+      if (stopped) return;
+      let settled = false;
+      const settle = (ok: boolean) => {
+        if (settled || stopped) return;
+        settled = true;
+        if (graceTimer) clearTimeout(graceTimer);
+        graceTimer = null;
+        if (ok) {
+          clearTimers();
+          return;
+        }
+        if (attempt < RETRY_DELAYS_MS.length) {
+          const wait = RETRY_DELAYS_MS[attempt]!;
+          attempt += 1;
+          retryTimer = setTimeout(run, wait);
+        }
+      };
+
       const opts = {
         frontColor: navFront(effective),
         backgroundColor: pageBg(effective),
-        fail: () => undefined,
+        success: () => settle(true),
+        fail: () => settle(false),
       };
       try {
         const g = globalThis as { wx?: { setNavigationBarColor?: (o: typeof opts) => void } };
@@ -88,19 +123,16 @@ export function ThemeVars() {
           Taro.setNavigationBarColor(opts);
         }
       } catch {
-        /* ignore */
+        settle(false);
       }
+      // 既不回调 success 也不回调 fail 的容器：宽限 400ms 后按成功收工，不无限重试
+      graceTimer = setTimeout(() => settle(true), 400);
     };
-    apply();
-    const t1 = setTimeout(apply, 300);
-    const t2 = setTimeout(apply, 1200);
-    const t3 = setTimeout(apply, 3000);
-    const t4 = setTimeout(apply, 6000);
+
+    run();
     return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-      clearTimeout(t3);
-      clearTimeout(t4);
+      stopped = true;
+      clearTimers();
     };
   }, [effective, systemDark]);
 

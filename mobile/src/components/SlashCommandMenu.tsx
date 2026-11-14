@@ -3,11 +3,13 @@
  */
 
 import React from 'react';
-import { View, Text, TouchableOpacity, FlatList, StyleSheet } from 'react-native';
+import { Text, TouchableOpacity, FlatList, StyleSheet, Animated } from 'react-native';
 import type { SlashCommand } from '../lib/slash-commands';
 import { slashLabel } from '../lib/slash-commands';
 import type { ThemeColors } from '../theme';
 import { IconOrText } from './Icon';
+import { COMPACT_LIST_PERF } from '../lib/list-perf';
+import { useFadeIn } from '../lib/motion';
 
 interface Props {
   commands: SlashCommand[];
@@ -17,13 +19,27 @@ interface Props {
 }
 
 export function SlashCommandMenu({ commands, visible, onSelect, colors }: Props) {
+  // 钩子必须早于早退：菜单每次出现播一次淡入 + 上浮（opacity/transform 走原生驱动）
+  const opacity = useFadeIn(visible);
+  const translateY = opacity.interpolate({ inputRange: [0, 1], outputRange: [8, 0] });
   if (!visible || commands.length === 0) return null;
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.card, borderColor: colors.border }]}>
+    <Animated.View
+      style={[
+        styles.container,
+        {
+          backgroundColor: colors.card,
+          borderColor: colors.border,
+          opacity,
+          transform: [{ translateY }],
+        },
+      ]}
+    >
       <FlatList
         data={commands}
         keyExtractor={(item) => item.id}
+        {...COMPACT_LIST_PERF}
         keyboardShouldPersistTaps="handled"
         style={{ maxHeight: 240 }}
         renderItem={({ item }) => (
@@ -36,7 +52,7 @@ export function SlashCommandMenu({ commands, visible, onSelect, colors }: Props)
           </TouchableOpacity>
         )}
       />
-    </View>
+    </Animated.View>
   );
 }
 

@@ -40,6 +40,45 @@ function walkDir(dir) {
 // 排除注释中的（简易处理：行内 // 之后的不算）
 const T_CALL_RE = /\bt\(\s*['"]([a-zA-Z0-9_.]+)['"]/g;
 
+// 正则字面量识别表：放在文件头部，因为剥注释的扫描在模块顶层就会跑到
+// （早于下方 const 的初始化顺序会触发 TDZ）。
+const REGEX_KEYWORDS = new Set([
+  'return',
+  'typeof',
+  'instanceof',
+  'in',
+  'of',
+  'new',
+  'delete',
+  'void',
+  'case',
+  'do',
+  'else',
+  'yield',
+  'await',
+]);
+const REGEX_PREFIX_CHARS = new Set([
+  '(',
+  '[',
+  '{',
+  ',',
+  ';',
+  ':',
+  '=',
+  '!',
+  '&',
+  '|',
+  '?',
+  '+',
+  '-',
+  '*',
+  '%',
+  '~',
+  '^',
+  '<',
+  '>',
+]);
+
 function collectUsedKeys() {
   const used = new Set();
   const files = walkDir(WEB_SRC).filter((f) => !/\.test\.(ts|tsx)$/.test(f));
@@ -313,9 +352,7 @@ function collectUsedKeysIn(dirRel) {
     (fp) => !/\.test\.(ts|tsx)$/.test(fp) && !/[\\/]locales[\\/]/.test(fp)
   );
   for (const file of files) {
-    const src = readFileSync(file, 'utf8')
-      .replace(/\/\*[^]*?\*\//g, '')
-      .replace(/^\s*\/\/.*$/gm, '');
+    const src = stripComments(readFileSync(file, 'utf8'));
     let m;
     T_CALL_RE.lastIndex = 0;
     while ((m = T_CALL_RE.exec(src)) !== null) {
@@ -393,6 +430,194 @@ if (emojiLabels > EMOJI_LABEL_CEILING) {
     `✓ i18n 内嵌 emoji 标签 ${emojiLabels} 条（上限 0：硬规则，图标只能来自图标体系）：` +
       perFile.join(' | ')
   );
+}
+
+// ========== 6. 审计：词典里定义了却从未被引用的死键（棘轮，上限 0） ==========
+/*
+ * 上面的校验只回答「用到的键有没有定义」，从不回答反方向：**定义了但没人用**。
+ * 于是被改版顶替的旧键（web 的 settings.app_mode / settings.switch_mode /
+ * settings.server_url / time.* / editor.empty 等）能在词典里躺几个版本，
+ * 中英各一份，翻译维护白费力，还会让「这个键还在用吗」只能靠人肉回忆。
+ *
+ * 判定「活着」的三种形态（缺一不可，否则必然误报）：
+ *   1) t('a.b.c') 直接调用；
+ *   2) 'a.b.c' 作为字符串字面量出现在源码里 —— 常量表/映射表走的是这条
+ *      （shared 的 ERROR_BUCKETS、ConflictDialog 的 FIELD_LABEL_KEY、
+ *      slash-commands 的 labelKey、desktop 的 updater.* / tray.*）；
+ *   3) t(`a.b.${x}`) 模板拼键 —— 前缀以下全部视为活着（settings.theme_*）。
+ *
+ * 扫描源按端区分：web 词典同时被 desktop 消费（desktop 复用 @dustnote/web 的
+ * i18n 实例），所以 desktop/shared/client-core 都要算进 web 的使用方，否则
+ * updater.* / tray.* / errors.* 会被误判成死键。
+ */
+/**
+ * 剥注释：单遍扫描并认字符串/模板串。
+ *
+ * 为什么不能用两条正则：源码里存在「行注释中带有块注释起始符」的写法
+ * （mobile/UnlockScreen.tsx 有一行 `// 反代没转发到 /auth/` 加一个星号），
+ * 「先剥块注释」的正则会从那个起始符一路吃到下一个结束符，把中间几十行真实
+ * 调用整段删掉（实测吞掉 4321 字符，于是 auth.unlock_title 等被误判成死键）。
+ * 反方向的难题是 URL 里的双斜杠在字符串里，靠「先剥行注释」会误伤。
+ * 所以按字符走，遇到引号就整段搬过去。
+ */
+/**
+ * 判断当前位置的 `/` 是不是正则字面量的起点。
+ *
+ * 没有解析器可用时的标准启发式：只有当前一个有效 token 是 `(``，``=``:` 这类
+ * 符号，或 `return` / `typeof` / `case` 这类关键字时，`/` 才可能是正则；
+ * 否则它是除号（`a / b`）。看 `out`（已剥注释的结果）末尾即可。
+ */
+function regexCanStartHere(out) {
+  const m = /([A-Za-z0-9_$]+)\s*$/.exec(out);
+  if (m) return REGEX_KEYWORDS.has(m[1]);
+  const punct = /([^\sA-Za-z0-9_$])\s*$/.exec(out);
+  return punct ? REGEX_PREFIX_CHARS.has(punct[1]) : true;
+}
+
+function stripComments(src) {
+  let out = '';
+  let i = 0;
+  const n = src.length;
+  while (i < n) {
+    const ch = src[i];
+    const next = src[i + 1];
+    if (ch === '/' && next === '/') {
+      while (i < n && src[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) i++;
+      i += 2;
+      continue;
+    }
+    // 正则字面量：`/^https?:\/\//` 结尾看着像行注释，实则是正则的闭合斜杠。
+    // 不认它的话，`.test(...)` 那一整行会被当注释吃掉（AdminConfig 实测）。
+    if (ch === '/' && regexCanStartHere(out)) {
+      const start = i;
+      i++;
+      let closed = false;
+      while (i < n) {
+        const c = src[i];
+        if (c === '\\') {
+          i += 2;
+          continue;
+        }
+        if (c === '/') {
+          i++;
+          closed = true;
+          while (i < n && /[a-z]/i.test(src[i])) i++;
+          break;
+        }
+        if (c === '\n') break; // 正则不跨行：这不是正则，按普通字符处理
+        i++;
+      }
+      if (closed) {
+        out += src.slice(start, i); // 原样保留，供后续正则继续扫
+        continue;
+      }
+      i = start;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const quote = ch;
+      out += ch;
+      i++;
+      while (i < n) {
+        if (src[i] === '\\') {
+          out += src[i] + (src[i + 1] ?? '');
+          i += 2;
+          continue;
+        }
+        out += src[i];
+        if (src[i] === quote) {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+function collectKeyUsage(dirRel, extraDirs = [], exclude = null) {
+  const literal = new Set();
+  const anywhere = new Set();
+  const prefixes = [];
+  const roots = [dirRel, ...extraDirs];
+  for (const rel of roots) {
+    const root = new URL('../' + rel + '/', import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1');
+    for (const file of walkDir(root)) {
+      if (/\.test\.(ts|tsx)$/.test(file)) continue;
+      // 词典文件本身就是这些键的字面量定义处，不剥掉的话「定义」会被当成「使用」
+      if (exclude && exclude.test(file)) continue;
+      const code = stripComments(readFileSync(file, 'utf8'));
+      let m;
+      T_CALL_RE.lastIndex = 0;
+      while ((m = T_CALL_RE.exec(code)) !== null) literal.add(m[1]);
+      // 模板拼键：t(`settings.theme_${id}`) —— 取 `${` 之前的静态前缀
+      const TL_RE = /\bt\(\s*`([^`]*)`/g;
+      while ((m = TL_RE.exec(code)) !== null) {
+        const prefix = m[1].split('${')[0];
+        if (prefix) prefixes.push(prefix);
+      }
+      const STR_RE = /['"]([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+)['"]/g;
+      while ((m = STR_RE.exec(code)) !== null) anywhere.add(m[1]);
+    }
+  }
+  return { literal, anywhere, prefixes };
+}
+
+function deadKeys(defined, usage) {
+  const live = new Set(usage.literal);
+  for (const k of usage.anywhere) live.add(k);
+  for (const p of usage.prefixes) {
+    for (const k of defined) if (k.startsWith(p)) live.add(k);
+  }
+  return [...defined].filter((k) => !live.has(k)).sort();
+}
+
+const DEAD_KEY_TARGETS = [
+  {
+    name: 'web',
+    defined: collectDefinedKeys(0),
+    usage: collectKeyUsage(
+      'web/src',
+      ['desktop/src', 'shared/src', 'client-core/src'],
+      /[\\/]lib[\\/]i18n\.ts$/
+    ),
+  },
+  {
+    name: 'mobile',
+    defined: extractLeafKeys('mobile/src/locales/zh-CN.ts'),
+    usage: collectKeyUsage('mobile/src', ['shared/src', 'client-core/src'], /[\\/]locales[\\/]/),
+  },
+  {
+    name: 'miniprogram',
+    defined: extractLeafKeys('miniprogram/src/locales/zh-CN.ts'),
+    usage: collectKeyUsage(
+      'miniprogram/src',
+      ['shared/src', 'client-core/src'],
+      /[\\/]locales[\\/]/
+    ),
+  },
+];
+
+const DEAD_KEY_CEILING = 0;
+for (const t of DEAD_KEY_TARGETS) {
+  const dead = deadKeys(t.defined, t.usage);
+  if (dead.length > DEAD_KEY_CEILING) {
+    failed = true;
+    console.error(
+      `✗ ${t.name} 词典有 ${dead.length} 个键定义了却从未被引用（上限 ${DEAD_KEY_CEILING}）：`
+    );
+    for (const k of dead) console.error(`  - ${k}`);
+  } else {
+    console.log(`✓ ${t.name} 词典无死键（${t.defined.size} 个键全部有引用）`);
+  }
 }
 
 process.exit(failed ? 1 : 0);

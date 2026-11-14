@@ -184,12 +184,12 @@ describe('backup-scheduler 每日周期（24h 一次）', () => {
     await new Promise((r) => setImmediate(r));
     // wal_checkpoint(TRUNCATE) 跑了
     expect(pragmaSpy).toHaveBeenCalledWith('wal_checkpoint(TRUNCATE)');
-    // dailyRunCount=1, % 7 !== 0 → 不调 VACUUM
-    expect(execSpy).not.toHaveBeenCalledWith('VACUUM');
+    // dailyRunCount=1, % 7 !== 0 → 不调 incremental_vacuum
+    expect(pragmaSpy).not.toHaveBeenCalledWith('incremental_vacuum(200)');
     stopBackupSchedule();
   });
 
-  it('第 7 次跑 → VACUUM 触发', async () => {
+  it('第 7 次跑 → 有界 incremental_vacuum 触发（不再全量 VACUUM）', async () => {
     runBackup.mockResolvedValue(undefined);
     const { startBackupSchedule, stopBackupSchedule } = await load();
     startBackupSchedule();
@@ -198,9 +198,27 @@ describe('backup-scheduler 每日周期（24h 一次）', () => {
       void intervalCallbacks[0]!();
       await new Promise((r) => setImmediate(r));
     }
-    expect(execSpy).toHaveBeenCalledWith('VACUUM');
-    // 日志：VACUUM 完成
-    expect(logInfo).toHaveBeenCalledWith('SQLite VACUUM 完成（软删/已删数据物理回收）');
+    expect(pragmaSpy).toHaveBeenCalledWith('incremental_vacuum(200)');
+    expect(execSpy).not.toHaveBeenCalledWith('VACUUM');
+    expect(logInfo).toHaveBeenCalledWith('SQLite 空闲页回收完成（incremental_vacuum，分批）');
+    stopBackupSchedule();
+  });
+
+  it('上一次备份未结束 → 本轮跳过（单飞，不重叠执行）', async () => {
+    // 永不 resolve 的 runBackup：模拟备份耗时超过调度间隔
+    runBackup.mockReturnValue(new Promise(() => undefined));
+    const { startBackupSchedule, stopBackupSchedule } = await load();
+    startBackupSchedule();
+    void intervalCallbacks[0]!();
+    await new Promise((r) => setImmediate(r));
+    expect(runBackup).toHaveBeenCalledTimes(1);
+    void intervalCallbacks[0]!();
+    await new Promise((r) => setImmediate(r));
+    expect(runBackup).toHaveBeenCalledTimes(1);
+    expect(logWarn).toHaveBeenCalledWith(
+      { where: '每日' },
+      '上一次备份尚未结束，本轮跳过（备份不重叠执行）'
+    );
     stopBackupSchedule();
   });
 

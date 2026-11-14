@@ -111,6 +111,7 @@ async function refillPool(): Promise<void> {
     pool = fresh;
     poolPos = 0;
     poolEverFilled = true;
+    notifyPoolReady();
   } catch {
     /* 保留旧池 */
   } finally {
@@ -120,6 +121,28 @@ async function refillPool(): Promise<void> {
 
 /** 池是否至少成功填充过一次(真机上 wx 安全随机 API 可用的标志) */
 let poolEverFilled = false;
+
+/**
+ * 池就绪的等待者。ensureRandomReady 注册一个回调，续池成功时统一唤醒。
+ *
+ * 为什么不是轮询：原来是 `setInterval(..., 100)` 每 100ms 醒一次去读一个布尔量，
+ * 最坏要空转 80 次才超时——纯属把「等一个事件」写成「反复查一个状态」。
+ * 池填充是异步事件，事件驱动才是对的形状：成功即唤醒，失败仍由超时兜底。
+ */
+const poolReadyWaiters = new Set<() => void>();
+
+function notifyPoolReady(): void {
+  if (!poolEverFilled) return;
+  const waiters = [...poolReadyWaiters];
+  poolReadyWaiters.clear();
+  for (const wake of waiters) {
+    try {
+      wake();
+    } catch {
+      /* 等待者回调异常不得影响池状态与其他等待者 */
+    }
+  }
+}
 
 /**
  * 等待安全随机池就绪(供密钥材料生成前调用)。
@@ -134,16 +157,23 @@ export function ensureRandomReady(timeoutMs = 8000): Promise<void> {
   // 若不短路这里，H5 端所有长期密钥材料生成都会超时失败。
   if (typeof globalThis.crypto?.getRandomValues === 'function') return Promise.resolve();
   return new Promise((resolve, reject) => {
-    const start = Date.now();
-    const timer = setInterval(() => {
-      if (poolEverFilled) {
-        clearInterval(timer);
-        resolve();
-      } else if (Date.now() - start > timeoutMs) {
-        clearInterval(timer);
-        reject(new Error('安全随机池未就绪(请检查网络/微信版本),已取消密钥操作'));
-      }
-    }, 100);
+    let settled = false;
+    // onReady 与超时回调互相引用（onReady 里 clearTimeout(timer)）；timer 在
+    // 本 executor 内同步赋值，两个回调都只在之后被调用，运行期不会踩 TDZ。
+    const onReady = (): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      poolReadyWaiters.delete(onReady);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      poolReadyWaiters.delete(onReady);
+      reject(new Error('安全随机池未就绪(请检查网络/微信版本),已取消密钥操作'));
+    }, timeoutMs);
+    poolReadyWaiters.add(onReady);
   });
 }
 

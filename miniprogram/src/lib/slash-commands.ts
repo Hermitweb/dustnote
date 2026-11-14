@@ -1,46 +1,32 @@
 /**
- * 小程序斜杠命令
+ * 小程序斜杠命令（端胶水）
+ *
+ * 命令表已收敛到 @dustnote/shared（shared/src/slash-commands.ts，三端唯一一份）。
+ * 此前三端各抄一份，**这一份少了 `table`**——三端同一动作，小程序用户就是没有。
+ * 这里只负责把自研 t() 的取词注入进去。
  */
 
-import type { IconName } from '@dustnote/shared';
 import { t } from './i18n';
+import {
+  SLASH_COMMANDS,
+  filterSlashCommands as filterShared,
+  resolveSlashCommand as resolveShared,
+  type SlashCommand,
+} from '@dustnote/shared';
 
-export interface SlashCommand {
-  id: string;
-  /** 词典 key：文案在渲染时按当前语言取词，切换语言后无需重建列表 */
-  labelKey: string;
-  icon: IconName;
-  insert: string;
-}
-
-export const SLASH_COMMANDS: SlashCommand[] = [
-  { id: 'date', labelKey: 'slash.date', icon: 'calendar', insert: '{{date}}' },
-  { id: 'datetime', labelKey: 'slash.datetime', icon: 'clock', insert: '{{date}} {{time}}' },
-  { id: 'heading', labelKey: 'slash.heading', icon: 'note', insert: '## ' },
-  { id: 'list', labelKey: 'slash.list', icon: 'clipboard', insert: '- ' },
-  { id: 'todo', labelKey: 'slash.todo', icon: 'check', insert: '- [ ] ' },
-  { id: 'code', labelKey: 'slash.code', icon: 'desktop', insert: '```\n\n```' },
-  { id: 'quote', labelKey: 'slash.quote', icon: 'quote', insert: '> ' },
-  { id: 'divider', labelKey: 'slash.divider', icon: 'minus', insert: '\n---\n' },
-  { id: 'link', labelKey: 'slash.link', icon: 'link', insert: '[[' },
-];
+export type { SlashCommand };
+export { SLASH_COMMANDS };
 
 /** 取当前语言的命令名（供渲染与过滤共用，避免两处各写一套取词） */
 export function slashLabel(cmd: SlashCommand): string {
   return t(cmd.labelKey);
 }
 
+/** 占位符替换（列名文案由 shared 的表注入取词） */
 export function resolveSlashCommand(insert: string): string {
-  const now = new Date();
-  const date = now.toISOString().split('T')[0]!;
-  const time = now.toTimeString().split(' ')[0]!.slice(0, 5);
-  return insert.replace(/\{\{date\}\}/g, date).replace(/\{\{time\}\}/g, time);
+  return resolveShared(insert, (key) => t(key));
 }
 
 export function filterSlashCommands(query: string): SlashCommand[] {
-  const q = query.toLowerCase();
-  if (!q) return SLASH_COMMANDS;
-  return SLASH_COMMANDS.filter(
-    (cmd) => slashLabel(cmd).toLowerCase().includes(q) || cmd.id.includes(q)
-  );
+  return filterShared(query, slashLabel);
 }

@@ -37,6 +37,7 @@ import { useColors } from '../theme';
 import { Icon } from '../components/Icon';
 import type { IconName } from '@dustnote/shared';
 import { StatePlate } from '../components/StatePlate';
+import { LONG_LIST_PERF } from '../lib/list-perf';
 
 interface Folder {
   id: string;
@@ -305,6 +306,7 @@ export function FoldersScreen() {
           return f.parentId && expanded.has(f.parentId);
         })}
         keyExtractor={(item) => item.id}
+        {...LONG_LIST_PERF}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} />}
         ListEmptyComponent={
           <StatePlate illust="empty-scope" tone="guide" title={t('folders.empty')} />

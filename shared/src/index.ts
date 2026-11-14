@@ -32,6 +32,8 @@ export * from './theme-seeds.js';
 export * from './migration.js';
 // 备份形状识别与归一化（跨端互导）——web/mobile/小程序共用同一套判定
 export * from './backup-format.js';
+
+export * from './slash-commands.js';
 // 笔记 Markdown 互换格式（miniprogram ⇄ 安卓）——标记与解析单一实现，兼容历史文件
 export * from './note-format.js';
 // 桌面端注入 window 的原生能力契约（web 与桌面共用一份类型，见文件头说明）

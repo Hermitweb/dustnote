@@ -61,6 +61,7 @@ import { toMergeable, type ConflictContext, type NoteMetadata } from '@dustnote/
 import { startVoice, stopVoice } from '../lib/voice';
 import { Icon } from '../components/Icon';
 import { IconOrText } from '../components/Icon';
+import { COMPACT_LIST_PERF } from '../lib/list-perf';
 
 interface NoteEnvelope {
   v: number;
@@ -957,6 +958,7 @@ export function NoteEditScreen() {
           <FlatList
             data={templates}
             keyExtractor={(item) => item.id}
+            {...COMPACT_LIST_PERF}
             renderItem={({ item }) => (
               <TouchableOpacity style={styles.templateRow} onPress={() => onApplyTemplate(item)}>
                 <IconOrText value={item.icon} size={22} color={colors.muted} />
@@ -993,6 +995,7 @@ export function NoteEditScreen() {
             <FlatList
               data={versions}
               keyExtractor={(item) => item.id}
+              {...COMPACT_LIST_PERF}
               renderItem={({ item }) => (
                 <TouchableOpacity
                   style={styles.templateRow}
@@ -1048,6 +1051,7 @@ export function NoteEditScreen() {
             <FlatList
               data={folders}
               keyExtractor={(item) => item.id}
+              {...COMPACT_LIST_PERF}
               renderItem={({ item }) => {
                 const active = note?.folderId === item.id;
                 return (
