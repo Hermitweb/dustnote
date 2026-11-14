@@ -615,8 +615,9 @@ export default function Settings() {
       const input = document.createElement('input');
       input.type = 'file';
       input.accept = '.json,.md,.txt';
-      input.onchange = async (e: any) => {
-        const file = e.target?.files?.[0];
+      input.onchange = async (e: Event) => {
+        const target = e.target as HTMLInputElement | null;
+        const file = target?.files?.[0];
         if (!file) return;
         try {
           const text = await file.text();

@@ -325,7 +325,7 @@ export default function Folders() {
                   value={newName}
                   focus={nameFocus}
                   onBlur={() => setNameFocus(false)}
-                  onInput={(e: any) => setNewName((e.detail as { value: string }).value)}
+                  onInput={(e) => setNewName(e.detail.value)}
                   onConfirm={() => void handleCreate()}
                 />
                 <Text
@@ -445,7 +445,7 @@ export default function Folders() {
                 className="input"
                 value={renameText}
                 focus
-                onInput={(e: any) => setRenameText((e.detail as { value: string }).value)}
+                onInput={(e) => setRenameText(e.detail.value)}
                 onConfirm={() => void submitRename()}
               />
               <View className="row gap-m">

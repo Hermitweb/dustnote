@@ -774,14 +774,14 @@ function IndexBody() {
             password
             placeholder={t('common.master_password')}
             value={unlockPwd}
-            onInput={(e: any) => setUnlockPwd((e.detail as { value: string }).value)}
+            onInput={(e) => setUnlockPwd(e.detail.value)}
           />
           {showTotp && (
             <FInput
               className="input mt-s"
               placeholder={t('unlock.totp_placeholder')}
               value={totpCode}
-              onInput={(e: any) => setTotpCode((e.detail as { value: string }).value)}
+              onInput={(e) => setTotpCode(e.detail.value)}
             />
           )}
           <View
