@@ -6,6 +6,13 @@
  *
  * 由于密文模型，导出实际是把单条笔记的密文 + 必要的元数据打包
  * "明文导出"只能由客户端先解密再用客户端能力
+ *
+ * 调用方说明：
+ * - 客户端已有等价的本地导出能力（repo.exportBackup / 各端设置页的
+ *   「导出备份」），不需要经过服务端；/account/export 则是 GDPR 数据
+ *   可携带入口，三端设置页均已接线。
+ * - GET /export/notes/:id 与 GET /export/backup 保留用于服务端侧的单条
+ *   迁移/调试与备份格式兼容（shared/backup-format.ts 的形状 3）。
  */
 
 import { Router } from 'express';

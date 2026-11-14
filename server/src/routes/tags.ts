@@ -1,5 +1,14 @@
 ﻿/**
  * 标签 API（明文，不加密）
+ *
+ * 调用方说明（避免把这套 API 误当成客户端标签体系）：
+ * - GET /tags、POST /tags、DELETE /tags/:id 由 client-core 的
+ *   remote-repository 使用（在线列表展示 / 标签 CRUD）。
+ * - POST|DELETE /note-tags 目前没有客户端调用方：客户端标签是笔记明文里的
+ *   `tags: string[]`（E2EE 下随笔记同步），与服务端 tags / note_tags 表是
+ *   两套模型。此处保留给服务端标签体系与未来的管理端；接入客户端需先统一
+ *   标签数据模型，属功能变更而非修复。也因此 GET /tags 的 count 依赖
+ *   note_tags，当前恒为 0——客户端标签计数一律由明文 tags 本地统计。
  */
 
 import { Router } from 'express';
