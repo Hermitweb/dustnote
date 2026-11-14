@@ -85,6 +85,50 @@ describe('rootClassOf：材质档', () => {
   });
 });
 
+describe('rootClassOf：排版偏好（字体 / 密度）', () => {
+  it('传入 font / density 才追加对应根类，未传时保持原类名（向后兼容）', () => {
+    expect(cls('light', false, 'glass')).toBe('page-solid');
+    const withTypo = rootClassOf({
+      theme: 'light',
+      systemDark: false,
+      material: 'glass',
+      reducedMotion: false,
+      taroEnv: 'weapp',
+      font: 'manrope',
+      density: 'compact',
+    });
+    expect(has(withTypo, 'font-manrope')).toBe(true);
+    expect(has(withTypo, 'density-compact')).toBe(true);
+    // 主题/材质类不被排版类挤掉
+    expect(has(withTypo, 'page-solid')).toBe(true);
+  });
+
+  it('三种字体与三种密度都能落到根类上', () => {
+    for (const font of ['system', 'manrope', 'lxgw'] as const) {
+      const c = rootClassOf({
+        theme: 'auto',
+        systemDark: false,
+        material: 'glass',
+        reducedMotion: false,
+        taroEnv: 'weapp',
+        font,
+      });
+      expect(has(c, `font-${font}`)).toBe(true);
+    }
+    for (const density of ['comfortable', 'standard', 'compact'] as const) {
+      const c = rootClassOf({
+        theme: 'auto',
+        systemDark: false,
+        material: 'glass',
+        reducedMotion: false,
+        taroEnv: 'weapp',
+        density,
+      });
+      expect(has(c, `density-${density}`)).toBe(true);
+    }
+  });
+});
+
 describe('持久化', () => {
   beforeEach(() => {
     resetStorage();

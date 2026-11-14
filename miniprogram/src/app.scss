@@ -51,6 +51,36 @@ page {
   box-sizing: border-box;
 }
 
+/* ========== 排版偏好（字体 / 密度） ==========
+ * 与 web 的 preferences.font / density 同语义。类挂在页面根 View 上（见
+ * state/theme.ts 的 rootClassOf），变量与字号随选择切换；未挂类时回落到
+ * page 上的默认值（system / standard），首屏与旧版本行为不变。 */
+.font-system {
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+}
+.font-manrope {
+  font-family: 'Manrope', -apple-system, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+}
+.font-lxgw {
+  font-family: 'LXGW WenKai', -apple-system, 'PingFang SC', 'Microsoft YaHei', system-ui, serif;
+}
+.density-comfortable {
+  --mn-density: 1.08;
+  line-height: 1.85;
+  font-size: calc(28rpx * var(--mn-density));
+}
+.density-standard {
+  --mn-density: 1;
+  line-height: 1.6;
+  font-size: calc(28rpx * var(--mn-density));
+}
+.density-compact {
+  --mn-density: 0.9;
+  line-height: 1.35;
+  font-size: calc(28rpx * var(--mn-density));
+}
+
 /* ========== 页面容器 ========== */
 .page {
   /* Bug 修（搜索框/文件夹栏/切换栏随列表滚走）：weapp 里 scroll-view 只有拿到

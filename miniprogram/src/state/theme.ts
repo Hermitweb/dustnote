@@ -18,9 +18,20 @@ export type Theme = 'light' | 'dark' | 'auto';
  */
 export type Material = 'glass' | 'flat';
 
+/**
+ * 排版偏好（与 web 的 preferences.font / density 同一语义）。
+ * 小程序此前根本没有这两个设置项，服务端 preferences 里却是固定列，
+ * 三端「同一个设置」在小程序里无处可改——这里补齐，并真正生效：
+ * 由 rootClassOf 拼出 font-* / density-* 根类，app.scss 定义对应 CSS 变量。
+ */
+export type FontOption = 'system' | 'manrope' | 'lxgw';
+export type DensityOption = 'comfortable' | 'standard' | 'compact';
+
 const STORAGE_KEY = 'dustnote_theme';
 const MATERIAL_KEY = 'dustnote_material';
 const MOTION_KEY = 'dustnote_reduced_motion';
+const FONT_KEY = 'dustnote_font';
+const DENSITY_KEY = 'dustnote_density';
 
 /*
  * 降低动效开关（A11Y-R05）。
@@ -105,6 +116,9 @@ export function rootClassOf(opts: {
   material: Material;
   reducedMotion: boolean;
   taroEnv: string;
+  /** 排版偏好：传入才追加 font-* / density-* 根类（老调用方不传即保持原类名） */
+  font?: FontOption;
+  density?: DensityOption;
 }): string {
   const parts: string[] = [];
   if (opts.theme === 'dark') parts.push('theme-dark');
@@ -112,17 +126,23 @@ export function rootClassOf(opts: {
   if (opts.taroEnv === 'weapp') parts.push('page-solid');
   if (opts.material === 'flat') parts.push('material-flat');
   if (opts.reducedMotion) parts.push('motion-flat');
+  if (opts.font) parts.push(`font-${opts.font}`);
+  if (opts.density) parts.push(`density-${opts.density}`);
   return parts.join(' ');
 }
 
 interface ThemeStoreState {
   theme: Theme;
   material: Material;
+  font: FontOption;
+  density: DensityOption;
   reducedMotion: boolean;
   systemDark: boolean;
   refreshSystemTheme: () => void;
   setTheme: (t: Theme) => void;
   setMaterial: (m: Material) => void;
+  setFont: (f: FontOption) => void;
+  setDensity: (d: DensityOption) => void;
   setReducedMotion: (v: boolean) => void;
 }
 
@@ -145,9 +165,31 @@ function readInitialMaterial(): Material {
   return 'glass';
 }
 
+function readInitialFont(): FontOption {
+  try {
+    const v = Taro.getStorageSync(FONT_KEY) as FontOption | '';
+    if (v === 'system' || v === 'manrope' || v === 'lxgw') return v;
+  } catch {
+    /* ignore */
+  }
+  return 'system';
+}
+
+function readInitialDensity(): DensityOption {
+  try {
+    const v = Taro.getStorageSync(DENSITY_KEY) as DensityOption | '';
+    if (v === 'comfortable' || v === 'standard' || v === 'compact') return v;
+  } catch {
+    /* ignore */
+  }
+  return 'standard';
+}
+
 export const useThemeStore = create<ThemeStoreState>((set) => ({
   theme: readInitialTheme(),
   material: readInitialMaterial(),
+  font: readInitialFont(),
+  density: readInitialDensity(),
   reducedMotion: readInitialReducedMotion(),
   systemDark: false,
   refreshSystemTheme: () => set({ systemDark: systemTheme() === 'dark' }),
@@ -162,6 +204,22 @@ export const useThemeStore = create<ThemeStoreState>((set) => ({
       /* ignore */
     }
     set({ material: m });
+  },
+  setFont: (f) => {
+    try {
+      Taro.setStorageSync(FONT_KEY, f);
+    } catch {
+      /* ignore */
+    }
+    set({ font: f });
+  },
+  setDensity: (d) => {
+    try {
+      Taro.setStorageSync(DENSITY_KEY, d);
+    } catch {
+      /* ignore */
+    }
+    set({ density: d });
   },
   setReducedMotion: (v) => {
     try {

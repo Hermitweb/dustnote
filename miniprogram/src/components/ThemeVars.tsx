@@ -37,6 +37,8 @@ function bindSystemThemeListener(): void {
 export function useThemeDarkClass(): string {
   const theme = useThemeStore((s) => s.theme);
   const material = useThemeStore((s) => s.material);
+  const font = useThemeStore((s) => s.font);
+  const density = useThemeStore((s) => s.density);
   const reducedMotion = useThemeStore((s) => s.reducedMotion);
   const systemDark = useThemeStore((s) => s.systemDark);
   const refreshSystemTheme = useThemeStore((s) => s.refreshSystemTheme);
@@ -53,6 +55,8 @@ export function useThemeDarkClass(): string {
     material,
     reducedMotion,
     taroEnv: process.env.TARO_ENV ?? '',
+    font,
+    density,
   });
 }
 

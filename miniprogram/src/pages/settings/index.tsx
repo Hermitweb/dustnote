@@ -32,7 +32,13 @@ import {
 } from '@dustnote/shared';
 import { randomUuid } from '../../lib/uuid';
 import { confirmDangerColor } from '../../lib/confirm-color';
-import { useThemeStore, type Theme, type Material } from '../../state/theme';
+import {
+  useThemeStore,
+  type Theme,
+  type Material,
+  type FontOption,
+  type DensityOption,
+} from '../../state/theme';
 import { useModeStore } from '../../lib/mode-store';
 import { getRepo, resetRepoCache } from '../../lib/get-repo';
 import { getCachedPlain, putCachedPlain } from '../../lib/plain-cache';
@@ -77,6 +83,10 @@ export default function Settings() {
   const setTheme = useThemeStore((s) => s.setTheme);
   const material = useThemeStore((s) => s.material);
   const setMaterial = useThemeStore((s) => s.setMaterial);
+  const font = useThemeStore((s) => s.font);
+  const setFont = useThemeStore((s) => s.setFont);
+  const density = useThemeStore((s) => s.density);
+  const setDensity = useThemeStore((s) => s.setDensity);
   const reducedMotion = useThemeStore((s) => s.reducedMotion);
   const setReducedMotion = useThemeStore((s) => s.setReducedMotion);
   const mode = useModeStore((s) => s.mode);
@@ -117,6 +127,42 @@ export default function Settings() {
       const next: Material = res.tapIndex === 1 ? 'flat' : 'glass';
       setMaterial(next);
       Taro.showToast({ title: t('settings.material_switched'), icon: 'none' });
+    } catch {
+      /* 用户取消 */
+    }
+  };
+
+  /** 字体档：系统 / Manrope / 霞鹜文楷（与 web preferences.font 同义） */
+  const onFontChange = async () => {
+    try {
+      const res = await Taro.showActionSheet({
+        itemList: [t('settings.font_system'), t('settings.font_manrope'), t('settings.font_lxgw')],
+      });
+      const map: FontOption[] = ['system', 'manrope', 'lxgw'];
+      const next = map[res.tapIndex];
+      if (!next) return;
+      setFont(next);
+      Taro.showToast({ title: t('settings.font_switched'), icon: 'none' });
+    } catch {
+      /* 用户取消 */
+    }
+  };
+
+  /** 密度档：舒适 / 标准 / 紧凑（与 web preferences.density 同义） */
+  const onDensityChange = async () => {
+    try {
+      const res = await Taro.showActionSheet({
+        itemList: [
+          t('settings.density_comfortable'),
+          t('settings.density_standard'),
+          t('settings.density_compact'),
+        ],
+      });
+      const map: DensityOption[] = ['comfortable', 'standard', 'compact'];
+      const next = map[res.tapIndex];
+      if (!next) return;
+      setDensity(next);
+      Taro.showToast({ title: t('settings.density_switched'), icon: 'none' });
     } catch {
       /* 用户取消 */
     }
@@ -802,6 +848,18 @@ export default function Settings() {
             <Text className="settings-row-value">
               {material === 'flat' ? t('settings.material_flat') : t('settings.material_glass')} ›
             </Text>
+          </View>
+          <View className="settings-row" onClick={onFontChange}>
+            <View className="settings-row-label">
+              <Text>{t('settings.font')}</Text>
+            </View>
+            <Text className="settings-row-value">{t(`settings.font_${font}`)} ›</Text>
+          </View>
+          <View className="settings-row" onClick={onDensityChange}>
+            <View className="settings-row-label">
+              <Text>{t('settings.density')}</Text>
+            </View>
+            <Text className="settings-row-value">{t(`settings.density_${density}`)} ›</Text>
           </View>
           <View className="settings-row" onClick={() => setReducedMotion(!reducedMotion)}>
             <View className="settings-row-label">
