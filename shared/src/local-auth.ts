@@ -42,6 +42,7 @@ import {
   type KdfParams,
 } from './crypto.js';
 import type { LocalAuthBlob } from './types.js';
+import { MIN_PASSWORD_LENGTH } from './constants.js';
 
 // ========== 客户端锁定常量 ==========
 
@@ -95,8 +96,8 @@ export async function setupLocalAuth(
   password: string,
   params: KdfParams = KDF_PARAMS
 ): Promise<SetupLocalAuthResult> {
-  if (password.length < 6) {
-    throw new Error('主密码至少 6 字符');
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`主密码至少 ${MIN_PASSWORD_LENGTH} 字符`);
   }
 
   // 1. 随机 masterKey（不依赖密码，recover 时可保留）
@@ -245,8 +246,8 @@ export async function recoverLocalAuth(
   oldBlob: LocalAuthBlob,
   params: KdfParams = KDF_PARAMS
 ): Promise<RecoverLocalAuthResult> {
-  if (newPassword.length < 6) {
-    throw new Error('新主密码至少 6 字符');
+  if (newPassword.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`新主密码至少 ${MIN_PASSWORD_LENGTH} 字符`);
   }
 
   if (oldBlob.kdfVersion !== KDF_VERSION) {

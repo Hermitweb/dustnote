@@ -20,6 +20,7 @@ import { errorText } from '../lib/error-text';
 import { restoreNoteImages } from '../lib/image-store';
 import { detectBackup, restoreWebBackup, type DetectedBackup } from '../lib/backup-format';
 import { getWindowBridge } from '@dustnote/shared';
+import { backupFileName, notesArchiveFileName, dateStamp } from '@dustnote/shared';
 import {
   parseNoteFile,
   exportAsMarkdown,
@@ -249,7 +250,7 @@ export function ImportExportDialog({ onClose }: { onClose: () => void }) {
       setError(t('import_export.not_unlocked'));
       return;
     }
-    const date = new Date().toISOString().slice(0, 10);
+    const date = dateStamp();
     const safeTitle = (plain.title || 'note')
       .replace(/[\\/:*?"<>|]/g, '-')
       .replace(/\.\.+/g, '.')
@@ -344,8 +345,7 @@ export function ImportExportDialog({ onClose }: { onClose: () => void }) {
         notes,
         folders: state.folders,
       };
-      const date = new Date().toISOString().slice(0, 10);
-      const filename = `dustnote-backup-${date}.json`;
+      const filename = backupFileName();
       const blob = exportAsJson(payload);
       const savedPath = await saveBlob(blob, filename);
       if (savedPath) {
@@ -401,8 +401,7 @@ export function ImportExportDialog({ onClose }: { onClose: () => void }) {
       }
 
       const blob = await zip.generateAsync({ type: 'blob' });
-      const date = new Date().toISOString().slice(0, 10);
-      const filename = `dustnote-notes-${date}.zip`;
+      const filename = notesArchiveFileName();
       const savedPath = await saveBlob(blob, filename);
 
       if (savedPath) {

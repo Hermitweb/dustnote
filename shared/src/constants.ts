@@ -8,3 +8,15 @@
 
 /** 文件夹最大嵌套深度（一级=1，二级=2，禁止三级文件夹） */
 export const MAX_FOLDER_DEPTH = 2;
+
+/** 主密码最小长度（注册 / 改密 / 恢复码重置共用同一规则） */
+export const MIN_PASSWORD_LENGTH = 6;
+
+/**
+ * 密码强度分档的长度阈值：达到 medium / strong 所需的字符数。
+ * 三端强度条档位不同，但「12 位算中等、16 位算强」是同一条产品规则。
+ */
+export const PASSWORD_TIER_THRESHOLDS = {
+  medium: 12,
+  strong: 16,
+} as const;

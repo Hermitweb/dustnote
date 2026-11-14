@@ -47,6 +47,8 @@ import {
   paletteFor,
 } from '../theme';
 import type { AppMode, Preferences } from '@dustnote/shared';
+import { MIN_PASSWORD_LENGTH } from '@dustnote/shared';
+import { accountFileName, backupFileName, dateStamp, notesArchiveFileName } from '@dustnote/shared';
 import {
   decryptString,
   encryptString,
@@ -310,8 +312,8 @@ export function SettingsScreen() {
       });
       const payload = await repo.exportBackup();
       const json = JSON.stringify(payload, null, 2);
-      const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const filename = `dustnote-backup-${ts}.json`;
+      const ts = dateStamp();
+      const filename = backupFileName(ts);
       // 写入缓存目录（RNShare 的 FileProvider 仅暴露 cache-path 与 Download/）
       const dir = RNFS.CachesDirectoryPath || RNFS.DocumentDirectoryPath;
       const path = `${dir}/${filename}`;
@@ -347,8 +349,8 @@ export function SettingsScreen() {
     setBusy(true);
     try {
       const data = await api.get<unknown>('/account/export');
-      const ts = new Date().toISOString().slice(0, 10);
-      const filename = `dustnote-account-${ts}.json`;
+      const ts = dateStamp();
+      const filename = accountFileName(ts);
       const dir = RNFS.CachesDirectoryPath || RNFS.DocumentDirectoryPath;
       const path = `${dir}/${filename}`;
       await RNFS.writeFile(path, JSON.stringify(data, null, 2), 'utf8');
@@ -492,8 +494,8 @@ export function SettingsScreen() {
       }
 
       const md = parts.join('\n');
-      const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const filename = `dustnote-notes-${ts}.md`;
+      const ts = dateStamp();
+      const filename = notesArchiveFileName(ts, 'md');
       const dir = RNFS.CachesDirectoryPath || RNFS.DocumentDirectoryPath;
       const path = `${dir}/${filename}`;
       // 添加 UTF-8 BOM 确保 Windows 记事本兼容
@@ -766,7 +768,7 @@ export function SettingsScreen() {
       Alert.alert(t('common.hint'), t('settings.change_pw_required'));
       return;
     }
-    if (pwNew.length < 6) {
+    if (pwNew.length < MIN_PASSWORD_LENGTH) {
       Alert.alert(t('common.hint'), t('settings.change_pw_too_short'));
       return;
     }

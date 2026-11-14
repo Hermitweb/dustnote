@@ -55,6 +55,7 @@ import {
   LOCAL_LOCKOUT_DURATION_MS,
   KDF_PARAMS_MOBILE,
   KDF_VERSION,
+  MIN_PASSWORD_LENGTH,
   type LocalAuthBlob,
   type LocalLockoutState,
 } from '@dustnote/shared';
@@ -488,7 +489,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
 
   async changePassword(oldPassword: string, newPassword: string): Promise<string | null> {
     await ensureRandomReady();
-    if (newPassword.length < 6) throw new Error(t('auth.password_min_length'));
+    if (newPassword.length < MIN_PASSWORD_LENGTH) throw new Error(t('auth.password_min_length'));
     const mode = useModeStore.getState().mode;
 
     // 单机模式：本地校验旧密码后，用同一把 masterKey + 新密码重建完整 blob
@@ -547,7 +548,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
 
   async recoverOnline(recoveryCode: string, newPassword: string): Promise<void> {
     await ensureRandomReady();
-    if (newPassword.length < 6) throw new Error(t('auth.password_min_length'));
+    if (newPassword.length < MIN_PASSWORD_LENGTH) throw new Error(t('auth.password_min_length'));
     // v2：先取恢复码派生所需的 rc_salt + 账号 KDF 参数（直接用服务端记录的参数）
     const recoveryParams = await getApi().get<{
       rcSalt: string;

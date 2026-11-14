@@ -3,6 +3,8 @@
  */
 
 export * from './time-format.js';
+// 导出文件名（备份 / 账户 / 笔记归档 / 诊断包）——四端同一套命名
+export * from './export-names.js';
 
 // 跨端业务常量（同一规则只写一份，见文件头说明）
 export * from './constants.js';

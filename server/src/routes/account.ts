@@ -23,6 +23,7 @@ import { z } from 'zod';
 import { getDb } from '../db.js';
 import { logger } from '../logger.js';
 import { config } from '../env.js';
+import { accountFileName } from '@dustnote/shared';
 import type { AuthUser } from '../middleware/auth.js';
 
 export const accountRouter = Router();
@@ -228,7 +229,7 @@ accountRouter.get('/account/export', (req, res) => {
     return;
   }
 
-  const filename = `dustnote-account-${userId}-${new Date().toISOString().slice(0, 10)}.json`;
+  const filename = accountFileName(undefined, userId);
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.json({

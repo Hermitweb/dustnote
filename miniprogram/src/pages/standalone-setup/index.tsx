@@ -23,15 +23,8 @@ import { ThemeVars, useThemeDarkClass } from '../../components/ThemeVars';
 import { useAuthStore } from '../../state/auth';
 import { t, useLanguage } from '../../lib/i18n';
 import { errorText } from '../../lib/error-text';
-
-type Strength = { label: string; level: 'weak' | 'medium' | 'strong'; width: number };
-
-function evalStrength(p: string): Strength {
-  if (p.length < 6) return { label: t('common.strength_weak'), level: 'weak', width: 25 };
-  if (p.length < 12) return { label: t('common.strength_medium'), level: 'medium', width: 60 };
-  if (p.length >= 16) return { label: t('common.strength_strong'), level: 'strong', width: 100 };
-  return { label: t('common.strength_good'), level: 'medium', width: 80 };
-}
+import { evalStrength } from '../../lib/password-strength';
+import { MIN_PASSWORD_LENGTH } from '@dustnote/shared';
 
 export default function StandaloneSetup() {
   const [password, setPassword] = useState('');
@@ -45,11 +38,11 @@ export default function StandaloneSetup() {
     Taro.setNavigationBarTitle({ title: t('app.name') });
   }, [lang]);
 
-  const strength = evalStrength(password);
+  const strength = evalStrength(password, t);
 
   // 主流程：校验 → setupStandalone → 展示恢复码弹窗
   const doSetup = async (pwd: string, confirmPwd: string) => {
-    if (pwd.length < 6) {
+    if (pwd.length < MIN_PASSWORD_LENGTH) {
       Taro.showToast({ title: t('standalone_setup.err_pwd_len'), icon: 'none' });
       return;
     }

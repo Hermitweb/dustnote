@@ -17,6 +17,8 @@ import Clipboard from '@react-native-clipboard/clipboard';
 import logoImage from '../assets/logo.png';
 import { useTranslation } from 'react-i18next';
 import { errorText } from '../lib/error-text';
+import { passwordLevel, PASSWORD_LEVEL_LABEL_KEYS } from '../lib/password-strength';
+import { MIN_PASSWORD_LENGTH } from '@dustnote/shared';
 import { useAuthStore } from '../state/auth';
 import { theme, useColors } from '../theme';
 import { Icon } from '../components/Icon';
@@ -31,17 +33,11 @@ export function SetupScreen() {
   const setup = useAuthStore((s) => s.setup);
   const confirmSetupComplete = useAuthStore((s) => s.confirmSetupComplete);
 
-  const strength = (() => {
-    if (password.length < 6) return { level: 0, text: t('auth.strength_min8') };
-    if (password.length < 12) return { level: 1, text: t('auth.strength_weak') };
-    if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password))
-      return { level: 2, text: t('auth.strength_medium') };
-    if (password.length >= 16) return { level: 4, text: t('auth.strength_strong') };
-    return { level: 3, text: t('auth.strength_good') };
-  })();
+  const level = passwordLevel(password);
+  const strength = { level, text: t(PASSWORD_LEVEL_LABEL_KEYS[level]) };
 
   const onSubmit = async () => {
-    if (password.length < 6) {
+    if (password.length < MIN_PASSWORD_LENGTH) {
       Alert.alert(t('common.error'), t('auth.too_weak'));
       return;
     }

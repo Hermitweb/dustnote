@@ -25,6 +25,7 @@ import {
   remainingLockoutMs,
   INITIAL_LOCKOUT_STATE,
   LOCAL_LOCKOUT_DURATION_MS,
+  MIN_PASSWORD_LENGTH,
   type LocalAuthBlob,
   type LocalLockoutState,
   type KdfParams,
@@ -353,7 +354,8 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
   },
 
   async changePassword(masterPassword: string, newPassword: string): Promise<void> {
-    if (newPassword.length < 6) throw new Error(i18n.t('auth.password_min_length'));
+    if (newPassword.length < MIN_PASSWORD_LENGTH)
+      throw new Error(i18n.t('auth.password_min_length'));
     const { mode } = get();
 
     if (mode === 'standalone') {

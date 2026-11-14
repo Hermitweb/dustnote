@@ -7,7 +7,7 @@
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isValidRecoveryCode } from '@dustnote/shared';
+import { isValidRecoveryCode, MIN_PASSWORD_LENGTH } from '@dustnote/shared';
 import { useStore } from '../lib/store';
 import { errorText } from '../lib/error-text';
 import { Icon } from '../components/Icon';
@@ -25,7 +25,7 @@ export function StandaloneRecoverScreen({ onBack }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const tooWeak = newPassword.length > 0 && newPassword.length < 6;
+  const tooWeak = newPassword.length > 0 && newPassword.length < MIN_PASSWORD_LENGTH;
   const mismatch = confirm.length > 0 && newPassword !== confirm;
 
   async function handleSubmit() {
@@ -33,7 +33,7 @@ export function StandaloneRecoverScreen({ onBack }: Props) {
       setError(t('auth.recover_code_invalid'));
       return;
     }
-    if (newPassword.length < 6) {
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
       setError(t('auth.too_weak'));
       return;
     }
@@ -125,7 +125,7 @@ export function StandaloneRecoverScreen({ onBack }: Props) {
             disabled={
               submitting ||
               !isValidRecoveryCode(recoveryCode) ||
-              newPassword.length < 6 ||
+              newPassword.length < MIN_PASSWORD_LENGTH ||
               newPassword !== confirm
             }
             className="w-full rounded-lg bg-accent-strong px-6 py-3 text-sm font-semibold text-accent-strong-on transition-colors hover:bg-accent-strong-hover disabled:opacity-50"

@@ -10,15 +10,8 @@ import { ThemeVars, useThemeDarkClass } from '../../components/ThemeVars';
 import { useAuthStore } from '../../state/auth';
 import { t, useLanguage } from '../../lib/i18n';
 import { errorText } from '../../lib/error-text';
-
-type Strength = { label: string; level: 'weak' | 'medium' | 'strong'; width: number };
-
-function evalStrength(p: string): Strength {
-  if (p.length < 6) return { label: t('common.strength_weak'), level: 'weak', width: 25 };
-  if (p.length < 12) return { label: t('common.strength_medium'), level: 'medium', width: 60 };
-  if (p.length >= 16) return { label: t('common.strength_strong'), level: 'strong', width: 100 };
-  return { label: t('common.strength_good'), level: 'medium', width: 80 };
-}
+import { evalStrength } from '../../lib/password-strength';
+import { MIN_PASSWORD_LENGTH } from '@dustnote/shared';
 
 export default function Setup() {
   const [password, setPassword] = useState('');
@@ -32,10 +25,10 @@ export default function Setup() {
     Taro.setNavigationBarTitle({ title: t('app.name') });
   }, [lang]);
 
-  const strength = evalStrength(password);
+  const strength = evalStrength(password, t);
 
   const onSetup = async () => {
-    if (password.length < 6) {
+    if (password.length < MIN_PASSWORD_LENGTH) {
       Taro.showToast({ title: t('setup.err_pwd_len'), icon: 'none' });
       return;
     }

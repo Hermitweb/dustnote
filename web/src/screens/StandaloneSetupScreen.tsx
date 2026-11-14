@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { Icon } from '../components/Icon';
 import { useStore } from '../lib/store';
 import { PasswordStrengthMeter } from '../components/PasswordStrengthMeter';
+import { MIN_PASSWORD_LENGTH } from '@dustnote/shared';
 import { errorText } from '../lib/error-text';
 
 export function StandaloneSetupScreen() {
@@ -21,11 +22,11 @@ export function StandaloneSetupScreen() {
   const [error, setError] = useState<string | null>(null);
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
 
-  const tooWeak = password.length > 0 && password.length < 6;
+  const tooWeak = password.length > 0 && password.length < MIN_PASSWORD_LENGTH;
   const mismatch = confirm.length > 0 && password !== confirm;
 
   async function handleSubmit() {
-    if (password.length < 6) {
+    if (password.length < MIN_PASSWORD_LENGTH) {
       setError(t('auth.too_weak'));
       return;
     }
@@ -115,7 +116,7 @@ export function StandaloneSetupScreen() {
 
           <button
             type="submit"
-            disabled={submitting || password.length < 6 || password !== confirm}
+            disabled={submitting || password.length < MIN_PASSWORD_LENGTH || password !== confirm}
             className="w-full rounded-lg bg-accent-strong px-6 py-3 text-sm font-semibold text-accent-strong-on transition-colors hover:bg-accent-strong-hover disabled:opacity-50"
           >
             {submitting ? '...' : t('auth.setup_btn')}

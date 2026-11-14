@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiErrorCode, isValidRecoveryCode } from '@dustnote/shared';
+import { apiErrorCode, isValidRecoveryCode, MIN_PASSWORD_LENGTH } from '@dustnote/shared';
 import { useStore } from '../lib/store';
 import { isTauri } from '../lib/platform';
 import { graceRemainingSec } from '../lib/grace-unlock';
@@ -63,7 +63,7 @@ export function UnlockScreen() {
   }
 
   async function handleRecover() {
-    if (!isValidRecoveryCode(recoveryCode) || newPassword.length < 6) return;
+    if (!isValidRecoveryCode(recoveryCode) || newPassword.length < MIN_PASSWORD_LENGTH) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -204,7 +204,11 @@ export function UnlockScreen() {
             )}
             <button
               type="submit"
-              disabled={!isValidRecoveryCode(recoveryCode) || newPassword.length < 6 || submitting}
+              disabled={
+                !isValidRecoveryCode(recoveryCode) ||
+                newPassword.length < MIN_PASSWORD_LENGTH ||
+                submitting
+              }
               className="w-full rounded-lg bg-accent-strong px-6 py-3 text-sm font-semibold text-accent-strong-on transition-colors hover:bg-accent-strong-hover disabled:opacity-50"
             >
               {submitting ? '...' : t('auth.recover_btn')}

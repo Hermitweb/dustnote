@@ -30,6 +30,8 @@ import {
   splitNoteTagLine,
   type BackupPayload,
 } from '@dustnote/shared';
+import { MIN_PASSWORD_LENGTH } from '@dustnote/shared';
+import { accountFileName, backupFileName, notesArchiveFileName } from '@dustnote/shared';
 import { randomUuid } from '../../lib/uuid';
 import { confirmDangerColor } from '../../lib/confirm-color';
 import {
@@ -307,7 +309,7 @@ export default function Settings() {
       Taro.showToast({ title: t('settings.err_current_pwd'), icon: 'none' });
       return;
     }
-    if (newPwd.length < 6) {
+    if (newPwd.length < MIN_PASSWORD_LENGTH) {
       Taro.showToast({ title: t('settings.err_new_pwd_len'), icon: 'none' });
       return;
     }
@@ -370,7 +372,7 @@ export default function Settings() {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `dustnote-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        a.download = backupFileName();
         a.click();
         URL.revokeObjectURL(url);
         Taro.showToast({ title: t('settings.export_ok'), icon: 'success' });
@@ -400,7 +402,7 @@ export default function Settings() {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `dustnote-account-${new Date().toISOString().slice(0, 10)}.json`;
+        a.download = accountFileName();
         a.click();
         URL.revokeObjectURL(url);
         Taro.showToast({ title: t('settings.export_ok'), icon: 'success' });
@@ -473,7 +475,7 @@ export default function Settings() {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'dustnote-notes-' + new Date().toISOString().slice(0, 10) + '.md';
+        a.download = notesArchiveFileName(undefined, 'md');
         a.click();
         URL.revokeObjectURL(url);
       } else {

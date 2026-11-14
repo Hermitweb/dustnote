@@ -11,7 +11,7 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Alert, ScrollView } from 'react-native';
 import { FTextInput } from '../components/FTextInput';
-import { isValidRecoveryCode } from '@dustnote/shared';
+import { isValidRecoveryCode, MIN_PASSWORD_LENGTH } from '@dustnote/shared';
 import { useTranslation } from 'react-i18next';
 import { errorText } from '../lib/error-text';
 import { useAuthStore } from '../state/auth';
@@ -34,7 +34,7 @@ export function OnlineRecoverScreen() {
       Alert.alert(t('common.error'), t('auth.recover_code_invalid'));
       return;
     }
-    if (newPassword.length < 6) {
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
       Alert.alert(t('common.error'), t('auth.too_weak'));
       return;
     }

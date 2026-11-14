@@ -26,15 +26,8 @@ import { useAuthStore } from '../../state/auth';
 import { t, useLanguage } from '../../lib/i18n';
 import { errorText } from '../../lib/error-text';
 import { Icon } from '../../components/Icon';
-
-type Strength = { label: string; level: 'weak' | 'medium' | 'strong'; width: number };
-
-function evalStrength(p: string): Strength {
-  if (p.length < 6) return { label: t('common.strength_weak'), level: 'weak', width: 25 };
-  if (p.length < 12) return { label: t('common.strength_medium'), level: 'medium', width: 60 };
-  if (p.length >= 16) return { label: t('common.strength_strong'), level: 'strong', width: 100 };
-  return { label: t('common.strength_good'), level: 'medium', width: 80 };
-}
+import { evalStrength } from '../../lib/password-strength';
+import { MIN_PASSWORD_LENGTH } from '@dustnote/shared';
 
 export default function StandaloneRecover() {
   const [recoveryCode, setRecoveryCode] = useState('');
@@ -49,14 +42,14 @@ export default function StandaloneRecover() {
     Taro.setNavigationBarTitle({ title: t('app.name') });
   }, [lang]);
 
-  const strength = evalStrength(newPassword);
+  const strength = evalStrength(newPassword, t);
 
   const onRecover = async () => {
     if (!isValidRecoveryCode(recoveryCode)) {
       Taro.showToast({ title: t('recover.err_code'), icon: 'none' });
       return;
     }
-    if (newPassword.length < 6) {
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
       Taro.showToast({ title: t('recover.err_pwd_len'), icon: 'none' });
       return;
     }

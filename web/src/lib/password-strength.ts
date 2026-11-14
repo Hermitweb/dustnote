@@ -5,12 +5,14 @@
  * 不做熵估计（zxcvbn 太重），适合在输入时实时反馈。
  *
  * 评分 0~4：
- * - 0 很弱（< 8 字符 或 常见弱密码）
- * - 1 弱（>= 8 字符但只有一种字符种类）
- * - 2 一般（>= 8 字符 + 两种种类）
+ * - 0 很弱（不足 MIN_PASSWORD_LENGTH 或 常见弱密码）
+ * - 1 弱（只有一种字符种类）
+ * - 2 一般（两种种类）
  * - 3 强（>= 12 字符 + 三种种类）
  * - 4 很强（>= 16 字符 + 四种种类）
  */
+
+import { MIN_PASSWORD_LENGTH, PASSWORD_TIER_THRESHOLDS } from '@dustnote/shared';
 
 export type PasswordStrength = 0 | 1 | 2 | 3 | 4;
 
@@ -33,7 +35,7 @@ const COMMON_WEAK = new Set([
 
 export function evalPasswordStrength(pw: string): PasswordStrength {
   if (!pw) return 0;
-  if (pw.length < 6 || COMMON_WEAK.has(pw.toLowerCase())) return 0;
+  if (pw.length < MIN_PASSWORD_LENGTH || COMMON_WEAK.has(pw.toLowerCase())) return 0;
 
   let kinds = 0;
   if (/[a-z]/.test(pw)) kinds++;
@@ -41,8 +43,8 @@ export function evalPasswordStrength(pw: string): PasswordStrength {
   if (/[0-9]/.test(pw)) kinds++;
   if (/[^a-zA-Z0-9]/.test(pw)) kinds++;
 
-  if (pw.length >= 16 && kinds >= 4) return 4;
-  if (pw.length >= 12 && kinds >= 3) return 3;
+  if (pw.length >= PASSWORD_TIER_THRESHOLDS.strong && kinds >= 4) return 4;
+  if (pw.length >= PASSWORD_TIER_THRESHOLDS.medium && kinds >= 3) return 3;
   if (kinds >= 2) return 2;
   return 1;
 }

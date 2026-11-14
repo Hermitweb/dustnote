@@ -14,7 +14,7 @@ import { useAuthStore } from '../../state/auth';
 import { t } from '../../lib/i18n';
 import { errorText } from '../../lib/error-text';
 import { Icon } from '../../components/Icon';
-import { isValidRecoveryCode } from '@dustnote/shared';
+import { isValidRecoveryCode, MIN_PASSWORD_LENGTH } from '@dustnote/shared';
 
 export default function OnlineRecover() {
   const recoverOnline = useAuthStore((s) => s.recoverOnline);
@@ -28,7 +28,7 @@ export default function OnlineRecover() {
       Taro.showToast({ title: t('recover.err_code'), icon: 'none' });
       return;
     }
-    if (newPassword.length < 6) {
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
       Taro.showToast({ title: t('recover.err_pwd_len'), icon: 'none' });
       return;
     }

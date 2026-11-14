@@ -12,6 +12,7 @@
  */
 
 import { get, set } from 'idb-keyval';
+import { diagnosticsFileName } from '@dustnote/shared';
 
 export type LogLevel = 'info' | 'warn' | 'error';
 
@@ -146,7 +147,7 @@ export async function exportDiagnostics(): Promise<void> {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `dustnote-diagnostics-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = diagnosticsFileName();
   a.click();
   URL.revokeObjectURL(url);
 }

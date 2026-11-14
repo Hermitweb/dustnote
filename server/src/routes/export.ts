@@ -20,6 +20,7 @@ import { z } from 'zod';
 import { getDb } from '../db.js';
 import type { AuthUser } from '../middleware/auth.js';
 import { logger } from '../logger.js';
+import { backupFileName } from '@dustnote/shared';
 
 export const exportRouter = Router();
 
@@ -142,10 +143,7 @@ exportRouter.get('/export/backup', (req, res) => {
     .all(user.userId) as { id: string; name: string; color: string | null }[];
 
   res.setHeader('Content-Type', 'application/json');
-  res.setHeader(
-    'Content-Disposition',
-    `attachment; filename="dustnote-backup-${new Date().toISOString().slice(0, 10)}.json"`
-  );
+  res.setHeader('Content-Disposition', `attachment; filename="${backupFileName()}"`);
   /**
    * 直接拼 JSON，不再「逐条 JSON.parse → 中间对象数组 → JSON.stringify(..., null, 2)」：
    * 大库（万级笔记）下中间对象与缩进副本会让内存峰值成倍放大。ciphertext 本身

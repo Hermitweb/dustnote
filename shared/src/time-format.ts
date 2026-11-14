@@ -45,3 +45,13 @@ export function formatDateTimeStamp(iso: string): string {
   const p = parts(d);
   return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${p.hh}:${p.mm}`;
 }
+
+/**
+ * 日期戳 YYYY-MM-DD（导出文件名用，UTC 日——与 toISOString().slice(0, 10) 等价）。
+ *
+ * 在此之前四端各写一遍 `new Date().toISOString().slice(0, 10)`，任何一端改成
+ * 本地日都会让同一份备份在不同端命名成不同日期，用户无从判断哪个是最新的。
+ */
+export function dateStamp(d: Date = new Date()): string {
+  return d.toISOString().slice(0, 10);
+}

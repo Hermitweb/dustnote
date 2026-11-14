@@ -16,10 +16,10 @@ import { IconText } from './Icon';
 import { useStore } from '../lib/store';
 import { useModeStore } from '../lib/mode-store';
 import { errorText } from '../lib/error-text';
+import { ENV_FILE_NAME } from '@dustnote/shared';
 import { toast } from '../lib/toast';
 import type { Preferences } from '../lib/store';
 
-const ENV_FILE_NAME = 'dustnote-env.json';
 const ENV_MAGIC = 'dustnote-env';
 
 interface EnvExport {

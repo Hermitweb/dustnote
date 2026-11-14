@@ -18,6 +18,8 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { getDeviceId } from '../lib/device';
 import { useModeStore } from '../lib/mode-store';
 import type { AppMode, AutostartApi, UpdaterApi } from '@dustnote/shared';
+import { MIN_PASSWORD_LENGTH } from '@dustnote/shared';
+import { accountFileName } from '@dustnote/shared';
 import { getWindowBridge } from '@dustnote/shared';
 import { authedFetch, api } from '../lib/store-helpers';
 import { errorText } from '../lib/error-text';
@@ -113,8 +115,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
     try {
       const data = await api().get<unknown>('/account/export');
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const day = new Date().toISOString().slice(0, 10);
-      downloadBlob(blob, `dustnote-account-${day}.json`);
+      downloadBlob(blob, accountFileName());
       toast.success(t('settings.export_account_ok'));
     } catch (err) {
       toast.error(errorText(err));
@@ -272,7 +273,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   // ========== 修改主密码 ==========
   const handleChangePassword = async () => {
     setPwMsg(null);
-    if (newPw.length < 6) {
+    if (newPw.length < MIN_PASSWORD_LENGTH) {
       setPwMsg({ ok: false, text: t('auth.too_weak') });
       return;
     }
