@@ -274,6 +274,9 @@ const en = {
     diagnostics_toggle: 'Error diagnostics',
     diagnostics_toggle_detail:
       'On errors, send a summary only to your own server (no note content/passwords; server truncates and strips URLs). Turning off clears the pending queue.',
+    auto_lock_off: 'Never',
+    auto_lock_min: '{{n}} min',
+    auto_lock_hint: 'Locks after the idle timeout; backgrounding still locks immediately',
     appearance: 'Appearance',
     theme_light: 'Light',
     material_glass: 'Glass',

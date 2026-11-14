@@ -32,6 +32,7 @@ import {
 } from '@dustnote/shared';
 import { MIN_PASSWORD_LENGTH } from '@dustnote/shared';
 import { accountFileName, backupFileName, notesArchiveFileName } from '@dustnote/shared';
+import { AUTOLOCK_OPTIONS, readAutolockMinutes, writeAutolockMinutes } from '../../lib/autolock';
 import { randomUuid } from '../../lib/uuid';
 import { confirmDangerColor } from '../../lib/confirm-color';
 import {
@@ -733,9 +734,6 @@ export default function Settings() {
     Taro.showToast({ title: t('settings.server_url_saved'), icon: 'success' });
   };
 
-  /** 自动锁屏：选择后台 N 分钟后锁定（0 = 关闭） */
-  const AUTOLOCK_OPTIONS = ['0', '1', '5', '10', '30'];
-
   // 指纹解锁（SOTER）：仅 weapp 且设备支持时显示；开启需当次指纹验证
   const [bioSupported, setBioSupported] = useState(false);
   const [bioOn, setBioOn] = useState(isBiometricEnabled());
@@ -773,7 +771,7 @@ export default function Settings() {
     try {
       const r = await Taro.showActionSheet({ itemList: labels });
       const min = AUTOLOCK_OPTIONS[r.tapIndex] ?? '0';
-      Taro.setStorageSync('dustnote_autolock_min', Number(min));
+      writeAutolockMinutes(Number(min));
       Taro.showToast({ title: t('settings.autolock_saved'), icon: 'success' });
     } catch {
       /* 用户取消 showActionSheet 也会 reject，静默 */
@@ -909,7 +907,7 @@ export default function Settings() {
             </View>
             <Text className="settings-row-value">
               {(() => {
-                const m = String(Taro.getStorageSync('dustnote_autolock_min') || '0');
+                const m = String(readAutolockMinutes());
                 return m === '0'
                   ? t('settings.autolock_off')
                   : t('settings.autolock_minutes', { n: m });

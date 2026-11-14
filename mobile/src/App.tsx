@@ -40,6 +40,7 @@ import { SharesScreen } from './screens/SharesScreen';
 import { OnlineRecoverScreen } from './screens/OnlineRecoverScreen';
 import { withGlass } from './components/withGlass';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { IdleAutoLock } from './components/IdleAutoLock';
 import { ConflictDialog } from './components/ConflictDialog';
 import { useIsDark, useColors } from './theme';
 import { installGlobalErrorHandler, flushDiagnostics } from './lib/diagnostics';
@@ -150,7 +151,9 @@ const GlassShares = withGlass(SharesScreen);
 export default function App() {
   return (
     <ErrorBoundary>
-      <AppInner />
+      <IdleAutoLock>
+        <AppInner />
+      </IdleAutoLock>
     </ErrorBoundary>
   );
 }

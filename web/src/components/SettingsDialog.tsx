@@ -20,6 +20,7 @@ import { useModeStore } from '../lib/mode-store';
 import type { AppMode, AutostartApi, UpdaterApi } from '@dustnote/shared';
 import { MIN_PASSWORD_LENGTH } from '@dustnote/shared';
 import { accountFileName } from '@dustnote/shared';
+import { AUTO_LOCK_OPTIONS } from '@dustnote/shared';
 import { getWindowBridge } from '@dustnote/shared';
 import { authedFetch, api } from '../lib/store-helpers';
 import { errorText } from '../lib/error-text';
@@ -800,7 +801,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                 {t('settings.auto_lock')}
               </label>
               <div className="flex gap-2">
-                {[0, 5, 15, 30, 60].map((n) => (
+                {AUTO_LOCK_OPTIONS.map((n) => (
                   <button
                     key={n}
                     onClick={() => setPreferences({ autoLock: n })}

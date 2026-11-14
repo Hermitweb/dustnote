@@ -20,3 +20,14 @@ export const PASSWORD_TIER_THRESHOLDS = {
   medium: 12,
   strong: 16,
 } as const;
+
+/**
+ * 自动锁屏可选分钟数（0 = 从不）。
+ * 文档 §7：默认空闲 15 分钟，可在 5/15/30/60 与「永不」之间选择。
+ * web 与小程序此前各写一份且集合不同（小程序多出 1/10、缺 15/60），
+ * 同一个设置在两端给出不同选项，这里收敛成一份。
+ */
+export const AUTO_LOCK_OPTIONS = [0, 5, 15, 30, 60] as const;
+
+/** 自动锁屏默认分钟数（文档 §7） */
+export const DEFAULT_AUTO_LOCK_MINUTES = 15;

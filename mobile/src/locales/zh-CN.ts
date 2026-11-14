@@ -272,6 +272,9 @@ const zhCN = {
     diagnostics_toggle: '错误诊断上报',
     diagnostics_toggle_detail:
       '应用出错时仅向你的自建服务器发送错误摘要（不含笔记内容/密码，接收端会截断并剥离 URL）。关闭将清空待发送队列。',
+    auto_lock_off: '从不',
+    auto_lock_min: '{{n}} 分钟',
+    auto_lock_hint: '空闲超过设定时长后自动锁定；切到后台仍立即锁定',
     appearance: '外观',
     theme_light: '浅色',
     material_glass: '玻璃',

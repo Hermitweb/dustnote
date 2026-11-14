@@ -48,6 +48,7 @@ import {
 } from '../theme';
 import type { AppMode, Preferences } from '@dustnote/shared';
 import { MIN_PASSWORD_LENGTH } from '@dustnote/shared';
+import { AUTO_LOCK_OPTIONS } from '@dustnote/shared';
 import { accountFileName, backupFileName, dateStamp, notesArchiveFileName } from '@dustnote/shared';
 import {
   decryptString,
@@ -70,6 +71,7 @@ import { clearLocalAuthBlob, clearLockoutState } from '../lib/local-auth-storage
 import { setup2fa, enable2fa, disable2fa, get2faStatus } from '../lib/totp-client';
 import type { CheckUpdateResult } from '@dustnote/shared';
 import { resolveBaseUrl } from '../lib/mode-store';
+import { useAutoLockStore } from '../state/auto-lock';
 import { api, buildClientHeaders } from '../api';
 import { Icon } from '../components/Icon';
 
@@ -100,6 +102,8 @@ export function SettingsScreen() {
   const setMaterial = useThemeStore((s) => s.setMaterial);
   const language = useLanguageStore((s) => s.language);
   const setLanguage = useLanguageStore((s) => s.setLanguage);
+  const autoLock = useAutoLockStore((s) => s.minutes);
+  const setAutoLock = useAutoLockStore((s) => s.setMinutes);
 
   const MATERIAL_OPTIONS = [
     { value: 'glass' as const, key: 'settings.material_glass' },
@@ -1125,6 +1129,27 @@ export function SettingsScreen() {
             <Text style={styles.modeHint}>{t('settings.diagnostics_toggle_detail')}</Text>
           </>
         )}
+        {/* 自动锁屏（用户指南 §7）：空闲 N 分钟锁定；切后台仍立即锁定 */}
+        <View style={styles.modeRow}>
+          {AUTO_LOCK_OPTIONS.map((n) => {
+            const active = autoLock === n;
+            return (
+              <TouchableOpacity
+                key={n}
+                style={[
+                  styles.modeChip,
+                  active && { backgroundColor: colors.mint600, borderColor: colors.mint600 },
+                ]}
+                onPress={() => setAutoLock(n)}
+              >
+                <Text style={[styles.modeChipText, active && { color: colors.onAccent }]}>
+                  {n === 0 ? t('settings.auto_lock_off') : t('settings.auto_lock_min', { n })}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+        <Text style={styles.modeHint}>{t('settings.auto_lock_hint')}</Text>
       </Section>
 
       <Section title={t('settings.data_section')} colors={colors}>

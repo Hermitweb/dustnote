@@ -17,6 +17,7 @@ import ConflictDialog from './components/ConflictDialog';
 import { useModeStore } from './lib/mode-store';
 import { useAuthStore } from './state/auth';
 import { flushOfflineQueue } from './lib/offline-queue';
+import { readAutolockMinutes } from './lib/autolock';
 import { t } from './lib/i18n';
 import './app.scss';
 
@@ -106,7 +107,7 @@ function App({ children }: { children?: ReactNode }) {
     });
     Taro.onAppShow?.(() => {
       if (!hiddenAt) return;
-      const min = Number(Taro.getStorageSync('dustnote_autolock_min') || 0);
+      const min = readAutolockMinutes();
       const { initialized } = useModeStore.getState();
       const { authState, lock } = useAuthStore.getState();
       if (
