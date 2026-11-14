@@ -30,8 +30,9 @@ import {
 import { config } from '../env.js';
 import { logger } from '../logger.js';
 
-const ACCESS_TTL_S = 15 * 60;
-const REFRESH_TTL_S = 30 * 24 * 60 * 60;
+// 有效期走 env（ACCESS_TTL_SECONDS / REFRESH_TTL_SECONDS），默认值与原硬编码一致
+const ACCESS_TTL_S = config.accessTtlSeconds;
+const REFRESH_TTL_S = config.refreshTtlSeconds;
 
 // ========== 算法选择 ==========
 

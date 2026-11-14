@@ -241,6 +241,7 @@ const en: typeof zhCN = {
     totp_disable_hint: 'Enter the current 6-digit code to disable',
     totp_disabled: 'Two-factor auth disabled',
     export_backup: 'Export backup',
+    export_account: 'Export account data (server)',
     export_md_row: 'Export Markdown',
     export_md_done: 'Exported {{count}} notes (clipboard)',
     paste_import_row: 'Paste import',

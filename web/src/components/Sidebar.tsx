@@ -11,7 +11,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import JSZip from 'jszip';
 import { exportAsMarkdown, downloadBlob, parseNoteFile, detectFormat } from '../lib/io-client';
 import { restoreNoteImages } from '../lib/image-store';
-import { apiErrorCode } from '@dustnote/shared';
+import { apiErrorCode, MAX_FOLDER_DEPTH } from '@dustnote/shared';
 import { errorText } from '../lib/error-text';
 import { IconOrText } from './Icon';
 
@@ -191,7 +191,7 @@ export function Sidebar() {
     // 深度拦截：父文件夹已到二级，禁止再建子文件夹（规范 §2.1「禁止四级及以上嵌套」）
     if (parentId) {
       const parent = folders.find((f) => f.id === parentId);
-      if (parent && (parent.depth ?? 1) >= 2) {
+      if (parent && (parent.depth ?? 1) >= MAX_FOLDER_DEPTH) {
         toast.error(t('sidebar.depth_limit_msg'));
         return;
       }
@@ -585,7 +585,7 @@ export function Sidebar() {
                         )}
                       </button>
                       {/* 仅一级文件夹可建子文件夹（二级即最深层，规范 §2.1） */}
-                      {(f.depth ?? 1) < 2 && (
+                      {(f.depth ?? 1) < MAX_FOLDER_DEPTH && (
                         <button
                           onClick={() => {
                             setNewFolderName('');
@@ -665,7 +665,7 @@ export function Sidebar() {
                                       id: c.id,
                                       name: c.name,
                                       parentId: c.parentId,
-                                      depth: c.depth ?? 2,
+                                      depth: c.depth ?? MAX_FOLDER_DEPTH,
                                     })
                                   }
                                   aria-label={c.name}

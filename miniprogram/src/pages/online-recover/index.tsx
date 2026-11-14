@@ -14,11 +14,7 @@ import { useAuthStore } from '../../state/auth';
 import { t } from '../../lib/i18n';
 import { errorText } from '../../lib/error-text';
 import { Icon } from '../../components/Icon';
-
-/** 恢复码格式（与 standalone-recover 一致：XXXXX-XXXXX） */
-function isValidRecoveryCode(code: string): boolean {
-  return /^[0-9A-Za-z]{5}-[0-9A-Za-z]{5}$/.test(code.trim());
-}
+import { isValidRecoveryCode } from '@dustnote/shared';
 
 export default function OnlineRecover() {
   const recoverOnline = useAuthStore((s) => s.recoverOnline);

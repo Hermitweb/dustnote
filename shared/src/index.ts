@@ -4,6 +4,9 @@
 
 export * from './time-format.js';
 
+// 跨端业务常量（同一规则只写一份，见文件头说明）
+export * from './constants.js';
+
 export * from './version.js';
 export * from './update-check.js';
 export * from './types.js';

@@ -14,6 +14,7 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
+import { MAX_FOLDER_DEPTH } from '@dustnote/shared';
 import { getDb } from '../db.js';
 import type { AuthUser } from '../middleware/auth.js';
 
@@ -37,8 +38,8 @@ const FolderSchema = z.object({
   branch: BranchSchema,
 });
 
-/** 文件夹最大嵌套深度（一级=1，二级=2，禁止三级文件夹） */
-export const MAX_FOLDER_DEPTH = 2;
+// 最大嵌套深度由 shared 单一真相源提供（四端共用），此处 re-export 保持既有导入路径
+export { MAX_FOLDER_DEPTH };
 
 type Db = ReturnType<typeof getDb>;
 

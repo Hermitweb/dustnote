@@ -70,11 +70,6 @@ export function fmtRgb(rgb: Rgb): RgbString {
   return rgb.map((n) => Math.round(clamp(n, 0, 255))).join(' ');
 }
 
-/** 带 alpha 的输出（供 `rgb(var(--x))` 消费） */
-export function fmtRgba(rgb: Rgb, alpha: number): RgbString {
-  return `${fmtRgb(rgb)} / ${Math.round(alpha * 100) / 100}`;
-}
-
 function clamp(n: number, lo: number, hi: number): number {
   return n < lo ? lo : n > hi ? hi : n;
 }

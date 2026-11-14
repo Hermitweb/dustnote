@@ -243,6 +243,7 @@ const zhCN = {
     totp_disabled: '两步验证已关闭',
     import_backup_content: '将导入 {{count}} 条笔记(已存在的跳过),确认?',
     export_backup: '导出备份',
+    export_account: '导出账户数据（服务端）',
     export_md_row: '导出 Markdown',
     export_md_done: '已导出 {{count}} 条笔记（剪贴板）',
     paste_import_row: '粘贴导入',

@@ -19,8 +19,9 @@ import { getDeviceId } from '../lib/device';
 import { useModeStore } from '../lib/mode-store';
 import type { AppMode, AutostartApi, UpdaterApi } from '@dustnote/shared';
 import { getWindowBridge } from '@dustnote/shared';
-import { authedFetch } from '../lib/store-helpers';
+import { authedFetch, api } from '../lib/store-helpers';
 import { errorText } from '../lib/error-text';
+import { downloadBlob } from '../lib/io-client';
 import {
   getDiagnosticsEnabled,
   setDiagnosticsEnabled,
@@ -102,6 +103,25 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const [curPw, setCurPw] = useState('');
   const [newPw, setNewPw] = useState('');
   const [confirmPw, setConfirmPw] = useState('');
+
+  // 导出账户数据（联机模式，GDPR Article 20）：服务端返回账户元数据 + 密文笔记，
+  // 客户端原样落盘。密文只有用户主密码能解，导出文件不外泄可读内容。
+  const [exportingAccount, setExportingAccount] = useState(false);
+  const handleExportAccount = async () => {
+    if (exportingAccount) return;
+    setExportingAccount(true);
+    try {
+      const data = await api().get<unknown>('/account/export');
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const day = new Date().toISOString().slice(0, 10);
+      downloadBlob(blob, `dustnote-account-${day}.json`);
+      toast.success(t('settings.export_account_ok'));
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setExportingAccount(false);
+    }
+  };
   const [pwBusy, setPwBusy] = useState(false);
   const [pwMsg, setPwMsg] = useState<{ ok: boolean; text: string } | null>(null);
   // 单机/联机模式切换
@@ -815,6 +835,21 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                   <Icon name="link" size={16} className="mr-2 inline-block align-[-3px]" />
                   {t('settings.shares_mgmt')}
                 </button>
+                {appMode === 'online' && (
+                  <>
+                    <button
+                      onClick={() => void handleExportAccount()}
+                      disabled={exportingAccount}
+                      className="w-full rounded-lg border border-surface-border px-3 py-2 text-left text-sm text-surface-fg hover:bg-surface-bg disabled:opacity-60"
+                    >
+                      <Icon name="download" size={16} className="mr-2 inline-block align-[-3px]" />
+                      {exportingAccount ? t('settings.exporting') : t('settings.export_account')}
+                    </button>
+                    <p className="px-1 text-xs text-surface-muted">
+                      {t('settings.export_account_hint')}
+                    </p>
+                  </>
+                )}
               </div>
             </div>
 

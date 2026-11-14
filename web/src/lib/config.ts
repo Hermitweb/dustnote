@@ -110,11 +110,14 @@ export function generatePlatformConfig(
       // （miniprogram/config/index.ts → Taro DefinePlugin），产物上传后新设备
       // 首启自动连线。旧版说明让用户手改 src/state/auth.ts 的 API_BASE——该常量
       // 已随模式选择页下线，照着改不生效，且违背「生产不改源码」。
+      // AppID 同理走构建期：miniprogram/scripts/build.js 在 Taro 出包后把
+      // DUSTNOTE_APPID 写进产物 project.config.json，源码仓库不动。
       // 说明文案走词典：生成物会展示在部署管理预览里，语言必须跟随界面。
       const origin = serverOrigin(cfg.apiBase);
-      const cmd = origin
-        ? `DUSTNOTE_DEPLOY_URL=${origin} pnpm build:miniprogram`
-        : 'DUSTNOTE_DEPLOY_URL=https://your-server.example.com pnpm build:miniprogram';
+      const envPairs = [`DUSTNOTE_DEPLOY_URL=${origin ?? 'https://your-server.example.com'}`];
+      const appId = cfg.miniprogramAppId.trim();
+      if (appId) envPairs.push(`DUSTNOTE_APPID=${appId}`);
+      const cmd = `${envPairs.join(' ')} pnpm build:miniprogram`;
       const line = (key: string) => `// ${i18n.t(key)}`;
       const bullet = (key: string) => `// - ${i18n.t(key)}`;
       return [
@@ -128,20 +131,15 @@ export function generatePlatformConfig(
         line('admin.config_note_domain'),
         bullet('admin.config_note_server'),
         bullet('admin.config_note_dist'),
+        bullet('admin.config_note_appid'),
         ...(origin ? [] : ['//', line('admin.config_warn_rel'), line('admin.config_warn_action')]),
       ].join('\n');
     }
     case 'android':
     case 'ios':
-      return JSON.stringify(
-        {
-          ...base,
-          platform,
-          miniprogramAppId: cfg.miniprogramAppId,
-        },
-        null,
-        2
-      );
+      // AppID 只属于小程序平台：安卓 / iOS 代码零引用，带上它只会让部署方
+      // 以为两端也需要配置（曾经的死数据字段）。
+      return JSON.stringify({ ...base, platform }, null, 2);
   }
 }
 

@@ -68,7 +68,7 @@ import { clearLocalAuthBlob, clearLockoutState } from '../lib/local-auth-storage
 import { setup2fa, enable2fa, disable2fa, get2faStatus } from '../lib/totp-client';
 import type { CheckUpdateResult } from '@dustnote/shared';
 import { resolveBaseUrl } from '../lib/mode-store';
-import { buildClientHeaders } from '../api';
+import { api, buildClientHeaders } from '../api';
 import { Icon } from '../components/Icon';
 
 /** 服务端设备列表项（GET /devices 返回结构） */
@@ -335,6 +335,40 @@ export function SettingsScreen() {
       }
     } catch (err) {
       Alert.alert(t('settings.export_failed'), errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ========== 导出账户数据（服务端，GDPR Article 20） ==========
+  // 与上面的本地导出不同：数据直接来自服务端（账户元数据 + 密文笔记），
+  // 用于换机/存档。密文只有主密码能解，导出文件不含明文。
+  const onExportAccount = async () => {
+    setBusy(true);
+    try {
+      const data = await api.get<unknown>('/account/export');
+      const ts = new Date().toISOString().slice(0, 10);
+      const filename = `dustnote-account-${ts}.json`;
+      const dir = RNFS.CachesDirectoryPath || RNFS.DocumentDirectoryPath;
+      const path = `${dir}/${filename}`;
+      await RNFS.writeFile(path, JSON.stringify(data, null, 2), 'utf8');
+      try {
+        await RNShare.open({
+          title: t('settings.export_account_title'),
+          subject: t('settings.export_account_message', { ts }),
+          url: `file://${path}`,
+          type: 'application/json',
+          filename,
+          failOnCancel: false,
+        });
+      } catch {
+        Alert.alert(
+          t('settings.export_backup_generated'),
+          t('settings.export_backup_generated_detail', { filename })
+        );
+      }
+    } catch (err) {
+      Alert.alert(t('settings.export_account_failed'), errorText(err));
     } finally {
       setBusy(false);
     }
@@ -1093,6 +1127,9 @@ export function SettingsScreen() {
 
       <Section title={t('settings.data_section')} colors={colors}>
         <Row label={t('settings.export')} onPress={onExport} colors={colors} />
+        {appMode === 'online' && (
+          <Row label={t('settings.export_account')} onPress={onExportAccount} colors={colors} />
+        )}
         <Row label={t('settings.export_md_row')} onPress={onExportMarkdown} colors={colors} />
         <Row
           label={t('settings.import')}

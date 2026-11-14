@@ -30,6 +30,8 @@ async function loadWithConfig(cfg: {
   jwtSecret?: string;
   jwtPrivateKey?: string;
   jwtPublicKey?: string;
+  accessTtlSeconds?: number;
+  refreshTtlSeconds?: number;
 }) {
   vi.resetModules();
   vi.doMock('../env.js', () => ({
@@ -37,6 +39,9 @@ async function loadWithConfig(cfg: {
       jwtSecret: cfg.jwtSecret ?? 'a'.repeat(48),
       jwtPrivateKey: cfg.jwtPrivateKey,
       jwtPublicKey: cfg.jwtPublicKey,
+      // 默认值与 env.ts 一致；用例可按需覆盖以验证 TTL 可配
+      accessTtlSeconds: cfg.accessTtlSeconds ?? 15 * 60,
+      refreshTtlSeconds: cfg.refreshTtlSeconds ?? 30 * 24 * 60 * 60,
     },
   }));
   vi.doMock('../logger.js', () => ({
@@ -63,6 +68,14 @@ describe('jwt 常量', () => {
   it('ACCESS_TTL = 15min / REFRESH_TTL = 30d', () => {
     expect(jwtMod.ACCESS_TTL).toBe(15 * 60);
     expect(jwtMod.REFRESH_TTL).toBe(30 * 24 * 60 * 60);
+  });
+
+  it('ACCESS_TTL / REFRESH_TTL 走 env，可覆盖（生产改配置不改源码）', async () => {
+    const mod = await loadWithConfig({ accessTtlSeconds: 600, refreshTtlSeconds: 86_400 });
+    expect(mod.ACCESS_TTL).toBe(600);
+    expect(mod.REFRESH_TTL).toBe(86_400);
+    // 还原默认模块，避免影响后续用例
+    jwtMod = await loadWithConfig({});
   });
 
   it('HS256-only 部署时 ACTIVE_ALGORITHM = HS256', () => {

@@ -238,6 +238,16 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
 
   lock() {
     const k = get().masterKey;
+    // 锁屏前通知服务端记 lock 审计（仅联机模式；fire-and-forget，
+    // 服务端不可达不得拖慢本地清密钥）。必须在清 token 之前发，
+    // 否则请求会带空 Authorization 直接 401。
+    if (useModeStore.getState().mode === 'online') {
+      try {
+        void Promise.resolve(getApi().post('/auth/lock', {})).catch(() => undefined);
+      } catch {
+        /* serverUrl 未配置 / 平台不支持：跳过审计，不影响锁屏 */
+      }
+    }
     if (k) k.fill(0);
     clearStandaloneMasterKey();
     clearPersistedToken();

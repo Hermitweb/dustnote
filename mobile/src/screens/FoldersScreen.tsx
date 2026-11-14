@@ -35,7 +35,7 @@ import { createRepository } from '../lib/repository';
 import { errorText } from '../lib/error-text';
 import { useColors } from '../theme';
 import { Icon } from '../components/Icon';
-import type { IconName } from '@dustnote/shared';
+import { MAX_FOLDER_DEPTH, type IconName } from '@dustnote/shared';
 import { StatePlate } from '../components/StatePlate';
 import { LONG_LIST_PERF } from '../lib/list-perf';
 
@@ -49,9 +49,6 @@ interface Folder {
   depth?: number;
   branch?: 'work' | 'personal' | null;
 }
-
-/** 文件夹最大嵌套深度（与 server MAX_FOLDER_DEPTH 一致） */
-const MAX_DEPTH = 2;
 
 const BRANCH_ICON: Record<string, IconName> = { work: 'briefcase', personal: 'archive' };
 
@@ -118,7 +115,7 @@ export function FoldersScreen() {
   };
 
   /** 可作为新建父级的文件夹：一级文件夹（depth<2） */
-  const parentCandidates = folders.filter((f) => (f.depth ?? 1) < MAX_DEPTH);
+  const parentCandidates = folders.filter((f) => (f.depth ?? 1) < MAX_FOLDER_DEPTH);
 
   /** 可作为移动目标的文件夹：排除自身/后代 + 一级文件夹；含子文件夹的被移动项只能去顶层 */
   const moveTargets = useMemo(() => {
@@ -126,7 +123,7 @@ export function FoldersScreen() {
     const hasChildren = folders.some((f) => f.parentId === moving.id);
     if (hasChildren) return [];
     return folders.filter(
-      (f) => !isSelfOrDescendant(f.id, moving.id) && (f.depth ?? 1) < MAX_DEPTH
+      (f) => !isSelfOrDescendant(f.id, moving.id) && (f.depth ?? 1) < MAX_FOLDER_DEPTH
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moving, folders]);
@@ -137,7 +134,7 @@ export function FoldersScreen() {
     const name = newName.trim();
     if (!name) return;
     const parent = findFolder(parentSel);
-    if (parent && (parent.depth ?? 1) >= MAX_DEPTH) {
+    if (parent && (parent.depth ?? 1) >= MAX_FOLDER_DEPTH) {
       Alert.alert(t('common.hint'), t('folders.depth_limit'));
       return;
     }

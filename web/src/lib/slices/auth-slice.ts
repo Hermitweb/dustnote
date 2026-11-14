@@ -427,6 +427,11 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
 
   lock(): void {
     const k = get().masterKey;
+    // 锁屏前通知服务端记一条 lock 审计（仅联机模式）。fire-and-forget：
+    // 服务端不可达不得拖慢本地清密钥，且必须在 set 清掉 accessToken 之前发。
+    if (get().mode === 'online') {
+      void Promise.resolve(api().post('/auth/lock', {})).catch(() => undefined);
+    }
     if (k && isGraceUnlockEnabled()) {
       enableGraceUnlock(k, get().wrappedMasterKey, getGraceUnlockMin());
     }

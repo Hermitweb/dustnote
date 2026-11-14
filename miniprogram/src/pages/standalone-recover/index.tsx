@@ -126,7 +126,7 @@ export default function StandaloneRecover() {
             <View className="strength-bar">
               <View
                 className={`strength-bar-fill ${strength.level}`}
-                style={{ width: `${strength.width}%` }}
+                style={{ transform: `scaleX(${strength.width / 100})` }}
               />
             </View>
             <Text className="hint">{t('common.strength_label', { label: strength.label })}</Text>

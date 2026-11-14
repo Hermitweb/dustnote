@@ -20,7 +20,7 @@ import { confirmDangerColor } from '../../lib/confirm-color';
 import { t, useLanguage } from '../../lib/i18n';
 import { Icon } from '../../components/Icon';
 import { StatePlate } from '../../components/StatePlate';
-import type { IconName } from '@dustnote/shared';
+import { MAX_FOLDER_DEPTH, type IconName } from '@dustnote/shared';
 
 interface Folder {
   id: string;
@@ -31,9 +31,6 @@ interface Folder {
   depth?: number;
   branch?: 'work' | 'personal' | null;
 }
-
-/** 文件夹最大嵌套深度（与 server MAX_FOLDER_DEPTH 一致） */
-const MAX_DEPTH = 2;
 
 const BRANCH_ICON: Record<string, IconName> = { work: 'briefcase', personal: 'archive' };
 
@@ -126,7 +123,7 @@ export default function Folders() {
   };
 
   /** 可作为父级的一级文件夹 */
-  const parentCandidates = folders.filter((f) => (f.depth ?? 1) < MAX_DEPTH);
+  const parentCandidates = folders.filter((f) => (f.depth ?? 1) < MAX_FOLDER_DEPTH);
 
   // 树形列表：已展开的文件夹 id 集合（默认收起，只显示顶层——对齐安卓端）
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -163,14 +160,16 @@ export default function Folders() {
   const moving = movingId ? findFolder(movingId) : undefined;
   const movingHasChildren = moving ? folders.some((f) => f.parentId === moving.id) : false;
   const moveTargets = moving
-    ? folders.filter((f) => !isSelfOrDescendant(f.id, moving.id) && (f.depth ?? 1) < MAX_DEPTH)
+    ? folders.filter(
+        (f) => !isSelfOrDescendant(f.id, moving.id) && (f.depth ?? 1) < MAX_FOLDER_DEPTH
+      )
     : [];
 
   const handleCreate = async () => {
     const name = newName.trim();
     if (!name) return;
     const parent = findFolder(parentSel);
-    if (parent && (parent.depth ?? 1) >= MAX_DEPTH) {
+    if (parent && (parent.depth ?? 1) >= MAX_FOLDER_DEPTH) {
       Taro.showToast({ title: t('folders.max_depth'), icon: 'none' });
       return;
     }
@@ -393,7 +392,7 @@ export default function Folders() {
                       </Text>
                     </View>
                     <View className="folder-row-actions">
-                      {(f.depth ?? 1) < MAX_DEPTH && (
+                      {(f.depth ?? 1) < MAX_FOLDER_DEPTH && (
                         <Text
                           className="folder-row-btn"
                           onClick={() => {

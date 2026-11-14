@@ -68,16 +68,31 @@ describe('config', () => {
     expect(out).toContain('相对路径');
   });
 
-  it('generatePlatformConfig: miniprogram 绝对地址直接进构建命令', () => {
+  it('generatePlatformConfig: miniprogram 绝对地址与 AppID 进构建命令', () => {
     saveConfig({ apiBase: 'https://notes.example.com/api/v1' });
     const out = generatePlatformConfig('miniprogram');
     expect(out).toContain('DUSTNOTE_DEPLOY_URL=https://notes.example.com pnpm build:miniprogram');
+    expect(out).not.toContain('DUSTNOTE_APPID=');
     expect(out).not.toContain('相对路径');
   });
 
-  it('generatePlatformConfig: ios 输出带 miniprogramAppId', () => {
+  it('generatePlatformConfig: miniprogram 填入 AppID 后注入构建命令与说明', () => {
+    saveConfig({
+      apiBase: 'https://notes.example.com/api/v1',
+      miniprogramAppId: 'wx29cbaab430c2a098',
+    });
+    const out = generatePlatformConfig('miniprogram');
+    expect(out).toContain(
+      'DUSTNOTE_DEPLOY_URL=https://notes.example.com DUSTNOTE_APPID=wx29cbaab430c2a098 pnpm build:miniprogram'
+    );
+    expect(out).toContain('project.config.json');
+    expect(out).not.toContain('相对路径');
+  });
+
+  it('generatePlatformConfig: ios 输出不含 miniprogramAppId（安卓/iOS 无此字段）', () => {
     const out = generatePlatformConfig('ios');
-    expect(out).toContain('miniprogramAppId');
+    expect(out).not.toContain('miniprogramAppId');
+    expect(out).toContain('"platform": "ios"');
   });
 
   it('downloadConfig: 触发下载', () => {

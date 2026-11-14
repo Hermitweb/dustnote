@@ -420,7 +420,8 @@ export function AdminConfig({ onClose }: { onClose: () => void }) {
                 </div>
                 <div className="rounded-lg border border-surface-border bg-surface-bg p-4">
                   <p className="mb-2 text-sm text-surface-fg">{t('admin.mp_way2')}</p>
-                  <div className="my-3 flex h-40 w-40 items-center justify-center rounded-lg bg-surface-2 text-xs text-surface-muted">
+                  {/* 虚线框明确表示「此处暂无码」，避免实底灰盒看起来像真的占位图 */}
+                  <div className="my-3 flex h-40 w-40 items-center justify-center rounded-lg border border-dashed border-surface-border bg-surface-bg p-3 text-center text-xs text-surface-muted">
                     {t('admin.mp_qrcode')}
                   </div>
                 </div>

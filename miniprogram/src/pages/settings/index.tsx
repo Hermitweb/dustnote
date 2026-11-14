@@ -340,6 +340,35 @@ export default function Settings() {
   };
 
   /** 解密单条笔记（导出/标题复用），缓存优先，失败返回 null */
+  // ========== 导出账户数据（服务端，GDPR Article 20） ==========
+  // 与上面的本地导出不同：数据直接来自服务端（账户元数据 + 密文笔记），
+  // 用于换机/存档。密文只有主密码能解，导出文件不含明文。
+  const onExportAccount = async () => {
+    try {
+      Taro.showLoading({ title: t('settings.exporting') });
+      const data = await getApi().get<unknown>('/account/export');
+      Taro.hideLoading();
+      const json = JSON.stringify(data, null, 2);
+      if (process.env.TARO_ENV === 'h5') {
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `dustnote-account-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        Taro.showToast({ title: t('settings.export_ok'), icon: 'success' });
+      } else {
+        await Taro.setClipboardData({ data: json });
+        Taro.showToast({ title: t('settings.backup_copied'), icon: 'success' });
+      }
+    } catch {
+      Taro.hideLoading();
+      Taro.showToast({ title: t('settings.export_failed'), icon: 'none' });
+    }
+  };
+
+  /** 解密单条笔记（导出/标题复用），缓存优先，失败返回 null */
   const tryDecrypt = async (id: string, ciphertext: string) => {
     const cached = getCachedPlain(id, ciphertext);
     if (cached) return cached;
@@ -852,6 +881,14 @@ export default function Settings() {
             </View>
             <Text className="settings-row-value">›</Text>
           </View>
+          {mode === 'online' && (
+            <View className="settings-row" onClick={onExportAccount}>
+              <View className="settings-row-label">
+                <Text>{t('settings.export_account')}</Text>
+              </View>
+              <Text className="settings-row-value">›</Text>
+            </View>
+          )}
           <View className="settings-row" onClick={onExportMarkdown}>
             <View className="settings-row-label">
               <Text>{t('settings.export_md_row')}</Text>

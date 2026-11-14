@@ -74,11 +74,6 @@ export function eq(a: string, b: string): boolean {
   return compareSemver(a, b) === 0;
 }
 
-/** a <= b */
-export function lte(a: string, b: string): boolean {
-  return compareSemver(a, b) <= 0;
-}
-
 /** 强制更新判断 */
 export type ForceUpdateLevel =
   | 'L0_block'

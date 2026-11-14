@@ -20,8 +20,12 @@
 
 import type { Database } from 'better-sqlite3';
 
-export const MAX_FAILED_ATTEMPTS = 6;
-export const LOCK_DURATION_MS = 15 * 60 * 1000; // 15 分钟
+import { config } from '../env.js';
+
+// 阈值与时长走 env（MAX_FAILED_ATTEMPTS / LOCK_DURATION_MINUTES），
+// 默认值与原硬编码一致；自托管可按需收紧或放宽，不必改源码。
+export const MAX_FAILED_ATTEMPTS = config.maxFailedAttempts;
+export const LOCK_DURATION_MS = config.lockDurationMinutes * 60 * 1000;
 
 /** 账号锁定状态（对应 users 表的两列） */
 export interface LockoutState {

@@ -910,8 +910,11 @@ page {
 .strength-bar-fill {
   height: 100%;
   border-radius: 3rpx;
+  /* 宽度用 scaleX 过渡：width 会触发每帧布局，60/120fps 下掉帧；
+     transform 只走合成器。 */
+  transform-origin: left center;
   transition:
-    width var(--duration-slow) ease,
+    transform var(--duration-slow) ease,
     background var(--duration-slow) ease;
 }
 .strength-bar-fill.weak {

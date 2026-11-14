@@ -108,6 +108,15 @@ export const config = {
   cleanupIntervalMinutes: getPositiveInt('CLEANUP_INTERVAL_MINUTES', 60),
   diagnosticsRetentionDays: getPositiveInt('DIAGNOSTICS_RETENTION_DAYS', 30),
   diagnosticsMaxRows: getPositiveInt('DIAGNOSTICS_MAX_ROWS', 2000),
+  /**
+   * 会话与账号锁定策略（默认值 = 原硬编码值，行为不变）。
+   * 自托管按需调整：缩短 access token 有效期提高安全性、放宽锁定阈值避免
+   * 误伤，都不必改源码。
+   */
+  accessTtlSeconds: getPositiveInt('ACCESS_TTL_SECONDS', 15 * 60),
+  refreshTtlSeconds: getPositiveInt('REFRESH_TTL_SECONDS', 30 * 24 * 60 * 60),
+  maxFailedAttempts: getPositiveInt('MAX_FAILED_ATTEMPTS', 6),
+  lockDurationMinutes: getPositiveInt('LOCK_DURATION_MINUTES', 15),
 } as const;
 
 // 生产环境强制校验 JWT_SECRET：未设置 / 使用开发默认值 / 长度不足 → 拒绝启动。

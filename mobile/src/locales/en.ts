@@ -288,6 +288,10 @@ const en = {
     switch_mode_hint:
       'Switching mode migrates all your data (notes, folders, tags, preferences).\nStandalone → Online: upload to server; Online → Standalone: download to local.',
     data_section: 'Data',
+    export_account: 'Export account data (server)',
+    export_account_title: 'DustNote account data',
+    export_account_message: 'DustNote account data {{ts}}',
+    export_account_failed: 'Failed to export account data',
     export: 'Export backup',
     import: 'Import backup',
     data_hint:

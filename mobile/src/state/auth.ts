@@ -273,6 +273,11 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
 
   lock() {
     const k = get().masterKey;
+    // 锁屏前通知服务端记 lock 审计（仅联机模式；fire-and-forget，
+    // 服务端不可达不得拖慢本地清密钥）
+    if (useModeStore.getState().mode === 'online') {
+      void Promise.resolve(api.post('/auth/lock', {})).catch(() => undefined);
+    }
     // 不清除 AsyncStorage 中的 token 和 userId —— 生物识别解锁需要它们
     // token 会随 HTTP-only cookie 过期自动失效，无需手动清除
     set({
