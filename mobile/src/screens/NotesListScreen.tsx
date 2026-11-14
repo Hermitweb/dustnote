@@ -34,13 +34,13 @@ import { errorText } from '../lib/error-text';
 import {
   noteAad,
   PRESET_TEMPLATES,
-  fillTemplatePlaceholders,
   encryptString,
   randomBytes,
   wrapKey,
   toBase64Url,
   type NoteRow,
   type Folder,
+  type Template,
   formatNoteStamp,
 } from '@dustnote/shared';
 import { useAuthStore } from '../state/auth';
@@ -54,6 +54,7 @@ import { useColors } from '../theme';
 import { useResponsiveLayout } from '../lib/useResponsiveLayout';
 import { Icon } from '../components/Icon';
 import { StatePlate } from '../components/StatePlate';
+import { loadTemplates, resolveTemplateContent } from '../lib/templates';
 
 interface NotePlaintext {
   title: string;
@@ -99,17 +100,17 @@ export function NotesListScreen() {
   // 从模板新建:长按 FAB → 选模板 → 选文件夹 → 创建
   const [tplPickVisible, setTplPickVisible] = useState(false);
   const [folderPickVisible, setFolderPickVisible] = useState(false);
-  const [pendingTpl, setPendingTpl] = useState<(typeof PRESET_TEMPLATES)[number] | null>(null);
+  const [pendingTpl, setPendingTpl] = useState<Template | null>(null);
+  // 预设 + 联机自定义模板（M5：此前只用内置预设，web 创建的自定义模板不可见）
+  const [templates, setTemplates] = useState<Template[]>(PRESET_TEMPLATES);
 
   /** 从模板创建笔记(目标文件夹由调用方给定) */
-  const createFromTemplate = async (
-    tpl: (typeof PRESET_TEMPLATES)[number],
-    folderId: string
-  ): Promise<void> => {
+  const createFromTemplate = async (tpl: Template, folderId: string): Promise<void> => {
     if (!masterKey) return;
+    const plainContent = await resolveTemplateContent(tpl, masterKey);
     const doc: NotePlaintext = {
       title: tpl.name,
-      content: fillTemplatePlaceholders(tpl.content),
+      content: plainContent,
       tags: [],
     };
     const ciphertext = await packEnvelope(masterKey, doc);
@@ -192,6 +193,10 @@ export function NotesListScreen() {
       if (loadGenRef.current !== gen) return;
       setNotes(withPlain);
       setFolders(snapshot.folders ?? []);
+      // 模板随列表一起刷新（联机模式下拉取用户自定义模板）
+      void loadTemplates()
+        .then(setTemplates)
+        .catch(() => undefined);
       // 记住上次文件夹:首次加载时若用户未主动选择,恢复上次新建笔记
       // 归属的文件夹(动线优化「少点一下」;仅当该文件夹仍存在)
       if (!lastFolderRestoredRef.current) {
@@ -641,8 +646,9 @@ export function NotesListScreen() {
                       folderId: targetFolderId,
                     });
                     Alert.alert(t('notes.offline_queued_title'), t('notes.offline_queued_detail'));
-                  } catch {
-                    Alert.alert(t('notes.create_failed'), errorText(err));
+                  } catch (queueErr) {
+                    // 同上：入队失败要显示队列本身的原因（容量/存储），不是外层网络错误
+                    Alert.alert(t('notes.create_failed'), errorText(queueErr));
                   }
                 } else {
                   console.warn('创建失败', err);
@@ -799,7 +805,7 @@ export function NotesListScreen() {
           <View style={styles.modalSheet}>
             <Text style={styles.modalTitle}>{t('notes.template_pick_title')}</Text>
             <ScrollView style={styles.modalList}>
-              {PRESET_TEMPLATES.map((tp) => (
+              {templates.map((tp) => (
                 <TouchableOpacity
                   key={tp.id}
                   style={styles.modalItem}

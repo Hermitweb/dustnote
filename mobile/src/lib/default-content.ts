@@ -5,31 +5,8 @@
  *    ——「未分类」已从产品移除，笔记必须归属文件夹
  */
 
-import type { DataRepository } from '@dustnote/shared';
+import { type DataRepository, DEFAULT_FOLDER_NAME, INTRO_NOTE_CONTENT } from '@dustnote/shared';
 import { packEnvelope } from './envelope';
-
-export const DEFAULT_FOLDER_NAME = '关于尘渊笔记';
-const INTRO_CONTENT = `## 欢迎使用尘渊笔记
-
-尘渊笔记是一款**极简、安全**的跨端个人笔记系统。
-
-- **端到端加密**：笔记在本地加密后才同步，服务器也看不到内容
-- **多端同步**：Web / Windows / 安卓 / 小程序全端覆盖
-- **双向链接**：[[关于尘渊笔记]] 语法引用其他笔记
-- **离线可用**：断网也能正常记录，联网后自动同步
-
-### 快速上手
-
-1. 在顶部选择或新建**文件夹**，笔记必须归属某个文件夹
-2. 点击右下角 + 新建笔记，支持 Markdown 语法
-3. 输入 / 呼出快捷命令菜单（日期 / 列表 / 待办等）
-
-### 隐私与安全
-
-- 主密码是唯一凭据，请务必妥善保管（无法找回）
-- 恢复码请抄写在纸上或复制保存（本页支持一键复制）
-
-*本文件夹为初始引导内容，可以随意修改或删除。*`;
 
 /**
  * @param snapshot 调用方刚完成的 loadAll 快照（避免二次全量加载）
@@ -81,7 +58,7 @@ async function runEnsure(
   }
   const ciphertext = await packEnvelope(masterKey, {
     title: DEFAULT_FOLDER_NAME,
-    content: INTRO_CONTENT,
+    content: INTRO_NOTE_CONTENT,
     tags: [],
   });
   await repo.createNote({

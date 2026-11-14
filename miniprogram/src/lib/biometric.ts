@@ -14,6 +14,7 @@
  */
 import Taro from '@tarojs/taro';
 import { fromBase64, toBase64 } from '@dustnote/shared';
+import { t } from './i18n';
 
 const CACHE_KEY = 'dustnote_biometric_mk';
 const ENABLED_KEY = 'dustnote_biometric_enabled';
@@ -97,7 +98,7 @@ export function promptBiometric(): Promise<boolean> {
     Taro.startSoterAuthentication({
       requestAuthModes: ['fingerPrint'],
       challenge: 'dustnote-unlock-' + Date.now(),
-      authContent: '解锁尘渊笔记',
+      authContent: t('unlock.bio_auth_content'),
       success: () => resolve(true),
       fail: () => resolve(false),
     });

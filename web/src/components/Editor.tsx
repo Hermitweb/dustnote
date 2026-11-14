@@ -12,7 +12,6 @@ import { useTranslation } from 'react-i18next';
 import { Icon, IconText, labelIcon, type IconName } from './Icon';
 import { MenuItem } from './MenuItem';
 import { Overview } from './Overview';
-import i18n from '../lib/i18n';
 import { marked } from 'marked';
 import { encryptString, randomBytes, toBase64Url, wrapKey } from '@dustnote/shared';
 import { useStore } from '../lib/store';
@@ -24,7 +23,13 @@ import { sanitizeHtml } from '../lib/sanitize-html';
 import { restoreNoteImages, replaceMissingImageRefs } from '../lib/image-store';
 import type { NotePlaintext } from '../lib/store-types';
 import { wikilinkExtension, extractWikilinks, buildBacklinkIndex } from '../lib/wikilinks';
-import { filterSlashCommands, resolveSlashCommand, type SlashCommand } from '../lib/slash-commands';
+import {
+  filterSlashCommands,
+  resolveSlashCommand,
+  slashDescription,
+  slashLabel,
+  type SlashCommand,
+} from '../lib/slash-commands';
 import { storeImage } from '../lib/image-store';
 import { toast } from '../lib/toast';
 const NoteHistoryDialog = lazy(() =>
@@ -827,11 +832,9 @@ export function Editor() {
                           >
                             <Icon name={cmd.icon} size={16} />
                             <div className="flex-1 truncate">
-                              <div className="font-medium">
-                                {i18n.language === 'en' ? cmd.labelEn : cmd.label}
-                              </div>
+                              <div className="font-medium">{slashLabel(cmd)}</div>
                               <div className="text-xs text-surface-muted">
-                                {i18n.language === 'en' ? cmd.descriptionEn : cmd.description}
+                                {slashDescription(cmd)}
                               </div>
                             </div>
                           </button>

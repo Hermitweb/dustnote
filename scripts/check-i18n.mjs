@@ -90,6 +90,14 @@ function collectDefinedKeys(which = 0) {
     while (p < src.length) {
       // 跳过空白和注释
       while (p < src.length && /\s/.test(src[p])) p++;
+      // 行注释也要跳：它出现在「等 key」的位置是合法的（词典里写说明很常见），
+      // 而字符扫描器只认标识符字符，遇到 `//` 会读出一个空 key 并一路吃到逗号，
+      // 于是后面的真实 key 全被吃掉，表现为「中英不对称」的假报警。
+      // 字符串里的 https:// 不受影响——那条分支在下面单独处理，不会走到这里。
+      if (src[p] === '/' && src[p + 1] === '/') {
+        while (p < src.length && src[p] !== '\n') p++;
+        continue;
+      }
       if (src[p] === '}') return { next: p + 1, keys: localKeys };
 
       // 读取 key（标识符 或 带引号字符串）

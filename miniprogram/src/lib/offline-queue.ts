@@ -37,6 +37,14 @@ export type OfflineHttpMethod = 'PATCH' | 'POST';
 
 const QUEUE_KEY = 'dustnote:offline-queue';
 
+/**
+ * 小程序单 key 存储上限 1MB（见 lib/local-repo.ts 注释），而 client-core
+ * 默认字节闸是 5MB——不覆盖的话业务闸永远撞在平台错误上,「队列已满」
+ * 变成不可达分支,实际表现是保存直接失败且原因被吞掉。
+ * 留 10% 余量给 JSON 数组外层结构。
+ */
+const MP_MAX_QUEUE_BYTES = 900 * 1024;
+
 /** Taro 存储后端（同步 API 包装为异步） */
 class TaroQueueStorage implements QueueStorage {
   async load(): Promise<QueuedOp[]> {
@@ -51,7 +59,18 @@ class TaroQueueStorage implements QueueStorage {
   }
 
   async save(ops: QueuedOp[]): Promise<void> {
-    Taro.setStorageSync(QUEUE_KEY, JSON.stringify(ops));
+    try {
+      Taro.setStorageSync(QUEUE_KEY, JSON.stringify(ops));
+    } catch (err) {
+      // Taro 在超配额/存储不可用时抛错。包装成可识别错误,避免调用方把它
+      // 当成普通网络失败反复重试。
+      const wrapped = new Error(
+        // error-text-scope: payload —— 只进日志/队列诊断载荷，展示由调用方 errorText 分桶
+        `offline queue persist failed: ${err instanceof Error ? err.message : String(err)}`
+      );
+      wrapped.name = 'OfflineQueueStorageError';
+      throw wrapped;
+    }
   }
 
   async clear(): Promise<void> {
@@ -59,7 +78,7 @@ class TaroQueueStorage implements QueueStorage {
   }
 }
 
-const queue = new OfflineQueue(new TaroQueueStorage());
+const queue = new OfflineQueue(new TaroQueueStorage(), MP_MAX_QUEUE_BYTES);
 
 /** 是否网络类错误（fetch 底层 TypeError / 状态 0 / 网络错误消息） */
 export function isNetworkError(err: unknown): boolean {

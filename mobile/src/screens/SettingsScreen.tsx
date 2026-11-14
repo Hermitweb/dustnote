@@ -46,10 +46,13 @@ import {
   type ThemeId,
   paletteFor,
 } from '../theme';
-import type { BackupPayload, AppMode, Preferences } from '@dustnote/shared';
+import type { AppMode, Preferences } from '@dustnote/shared';
 import {
   decryptString,
   encryptString,
+  detectBackup,
+  buildNoteTagLine,
+  splitNoteTagLine,
   type Ciphertext,
   formatDateTimeStamp,
 } from '@dustnote/shared';
@@ -349,16 +352,19 @@ export function SettingsScreen() {
     }
     setBusy(true);
     try {
-      const payload = JSON.parse(importJson) as BackupPayload;
-      if (!payload.notes || !Array.isArray(payload.notes)) {
+      // 形状判定走 shared 单一实现：只接受密文契约备份。
+      // web 明文备份（无 ciphertext）会被拒绝，避免清空本地库后写入解不开的笔记。
+      const detected = detectBackup(JSON.parse(importJson) as unknown);
+      if (!detected || detected.kind !== 'repository') {
         throw new Error(t('settings.import_invalid'));
       }
+      const payload = detected.payload;
       Alert.alert(
         t('settings.import_confirm_title'),
         t('settings.import_confirm_detail', {
           notes: payload.notes.length,
-          folders: payload.folders?.length ?? 0,
-          tags: payload.tags?.length ?? 0,
+          folders: payload.folders.length,
+          tags: payload.tags.length,
         }),
         [
           { text: t('common.cancel'), style: 'cancel' },
@@ -388,8 +394,7 @@ export function SettingsScreen() {
                         index: 0,
                         routes: [
                           {
-                            name:
-                              appMode === 'standalone' ? ('StandaloneUnlock' as never) : 'Unlock',
+                            name: appMode === 'standalone' ? 'StandaloneUnlock' : 'Unlock',
                           },
                         ],
                       });
@@ -444,10 +449,7 @@ export function SettingsScreen() {
             env && typeof env === 'object' && 'payload' in env ? env.payload! : (env as Ciphertext);
           const json = await decryptString(masterKey, payload);
           const pt = JSON.parse(json) as { title: string; content: string; tags?: string[] };
-          const tagsLine =
-            Array.isArray(pt.tags) && pt.tags.length > 0
-              ? `\n\n> 标签：${pt.tags.map((t) => `#${t}`).join(' ')}`
-              : '';
+          const tagsLine = buildNoteTagLine(Array.isArray(pt.tags) ? pt.tags : []);
           parts.push(`# ${pt.title || t('editor.untitled')}\n\n${pt.content}${tagsLine}\n\n---\n`);
           ok++;
         } catch {
@@ -509,10 +511,11 @@ export function SettingsScreen() {
       const trimmed = content.trim();
       if (trimmed.startsWith('{') && trimmed.includes('"notes"')) {
         // JSON 备份格式 — 走原有 importBackup 流程
-        const payload = JSON.parse(trimmed) as BackupPayload;
-        if (!payload.notes || !Array.isArray(payload.notes)) {
+        const detected = detectBackup(JSON.parse(trimmed) as unknown);
+        if (!detected || detected.kind !== 'repository') {
           throw new Error(t('settings.import_invalid'));
         }
+        const payload = detected.payload;
         Alert.alert(
           t('settings.import_confirm_title'),
           t('settings.import_file_json_detail', { count: payload.notes.length }),
@@ -541,8 +544,7 @@ export function SettingsScreen() {
                           index: 0,
                           routes: [
                             {
-                              name:
-                                appMode === 'standalone' ? ('StandaloneUnlock' as never) : 'Unlock',
+                              name: appMode === 'standalone' ? 'StandaloneUnlock' : 'Unlock',
                             },
                           ],
                         });
@@ -599,17 +601,8 @@ export function SettingsScreen() {
                       contentStart++;
                     }
                     const noteContent = lines.slice(contentStart).join('\n').trim();
-                    // 提取 > 标签：xxx 行中的标签
-                    const tagMatch = noteContent.match(/>\s*标签：(.+)/);
-                    let tags: string[] = [];
-                    let cleanContent = noteContent;
-                    if (tagMatch) {
-                      tags = tagMatch[1]
-                        .split(/\s+/)
-                        .map((t) => t.replace(/^#/, ''))
-                        .filter(Boolean);
-                      cleanContent = noteContent.replace(/>\s*标签：.+\n?/, '').trim();
-                    }
+                    // 提取 > #tags:xxx 行中的标签（兼容历史「> 标签：」/「> Tags:」）
+                    const { tags, clean: cleanContent } = splitNoteTagLine(noteContent);
                     const json = JSON.stringify({ title, content: cleanContent, tags });
                     // 加密并创建笔记（createNote 直接接受 ciphertext）
                     const payload = await encryptString(masterKey, json, 1);
@@ -909,7 +902,7 @@ export function SettingsScreen() {
               useAuthStore.setState({ pendingMasterKey: null, authState: 'uninitialized' });
               navigation.reset({
                 index: 0,
-                routes: [{ name: 'StandaloneSetup' as never }],
+                routes: [{ name: 'StandaloneSetup' }],
               });
             }
           } catch (err) {
@@ -968,7 +961,7 @@ export function SettingsScreen() {
                     active && { color: colors.accent, fontWeight: '700' },
                   ]}
                 >
-                  {opt.name}
+                  {t(`settings.theme_${opt.id}`)}
                 </Text>
               </TouchableOpacity>
             );
@@ -1164,9 +1157,7 @@ export function SettingsScreen() {
             lock();
             navigation.reset({
               index: 0,
-              routes: [
-                { name: appMode === 'standalone' ? ('StandaloneUnlock' as never) : 'Unlock' },
-              ],
+              routes: [{ name: appMode === 'standalone' ? 'StandaloneUnlock' : 'Unlock' }],
             });
           }}
           colors={colors}

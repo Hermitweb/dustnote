@@ -80,13 +80,5 @@ describe('image-store 纯函数', () => {
       const out = await getImage('nonexistent-id-xxx');
       expect(out).toBeNull();
     });
-
-    it('deleteImage → 后续 getImage 返回 null', async () => {
-      const { storeImage, getImage, deleteImage } = await import('./image-store');
-      const id = await storeImage('data:image/png;base64,zzz');
-      expect(await getImage(id)).toBeTruthy();
-      await deleteImage(id);
-      expect(await getImage(id)).toBeNull();
-    });
   });
 });

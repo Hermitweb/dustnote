@@ -15,6 +15,20 @@ export default {
   sourceRoot: 'src',
   outputRoot: 'dist',
   plugins: ['@tarojs/plugin-framework-react'],
+  /**
+   * 构建期注入的环境变量（Taro 经 DefinePlugin 替换成 process.env.<key>）。
+   *
+   * DUSTNOTE_DEPLOY_URL = 小程序发布包的「部署引导地址」：新设备首启先到它拉取
+   * 服务端登记的规范地址（见 src/lib/deployment.ts）。自托管发布时这样构建：
+   *
+   *   DUSTNOTE_DEPLOY_URL=https://your-server.example.com pnpm build:miniprogram
+   *
+   * 留空 = 官方实例兜底，等于官方发布包的默认行为。引导地址之所以必须构建期给，
+   * 是因为 weapp 的 request 合法域名在上传时就固定了，运行期没法再改。
+   */
+  env: {
+    DUSTNOTE_DEPLOY_URL: JSON.stringify(process.env.DUSTNOTE_DEPLOY_URL ?? ''),
+  },
   defineConstants: {},
   copy: { patterns: [], options: {} },
   framework: 'react',

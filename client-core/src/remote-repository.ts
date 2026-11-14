@@ -259,15 +259,24 @@ export class RemoteRepository implements DataRepository {
       const status = (e as { err?: { status?: number } })?.err?.status;
       return status === 409;
     };
+    // 旧→新文件夹 id 映射：服务端建文件夹会生成新 id，笔记的 folderId 必须同步
+    // 改写，否则服务端 ownsFolder 校验失败会把 folderId 归一为 null（笔记全落未分类）。
+    // 父文件夹必须先建，子文件夹才能引用新的父 id。
+    const folderMap = new Map<string, string>();
     for (const folder of payload.folders ?? []) {
+      if (folderMap.has(folder.id)) continue;
+      const parentId = folder.parentId ? (folderMap.get(folder.parentId) ?? null) : null;
       try {
-        await this.createFolder({
+        const newId = await this.createFolder({
           name: folder.name,
-          parentId: folder.parentId,
+          parentId,
           icon: folder.icon,
         });
+        folderMap.set(folder.id, newId);
       } catch (err) {
         if (!isConflict(err)) throw err;
+        // 409：文件夹已存在（迁移重试幂等），但拿不到新 id，无法映射。
+        // 引用它的笔记会落到未分类——可接受，且与旧行为一致。
       }
     }
     for (const tag of payload.tags ?? []) {
@@ -282,11 +291,15 @@ export class RemoteRepository implements DataRepository {
       if (note.deletedAt) continue;
       try {
         await this.createNote({
+          // 保留原 id：密文 AAD 绑定 noteId||userId（shared noteAad），换 id 后
+          // 服务端虽收下密文，客户端解密必然 AES-GCM 认证失败——整库不可读。
+          // 服务端 POST /notes 对同 id 幂等（ON CONFLICT DO NOTHING），重试安全。
+          id: note.id,
           ciphertext: note.ciphertext,
           keyVersion: note.keyVersion,
           isPinned: note.isPinned,
           isFavorite: note.isFavorite,
-          folderId: note.folderId,
+          folderId: note.folderId ? (folderMap.get(note.folderId) ?? null) : null,
         });
       } catch (err) {
         if (!isConflict(err)) throw err;

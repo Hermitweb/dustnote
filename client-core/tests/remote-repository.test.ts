@@ -6,6 +6,7 @@
  * - 乐观锁 version 传递与快照更新
  * - emptyTrash 走分页 + 单条失败计数（不再静默漏删）
  * - importBackup：文件夹→标签→笔记顺序、跳过回收站、只吞 409
+ *   （保留原 note id、重映射 folderId——密文 AAD 绑定 noteId||userId）
  * - createFolder 显式 null 契约
  */
 import { describe, expect, it, vi } from 'vitest';
@@ -216,6 +217,53 @@ describe('importBackup', () => {
     expect(order).toEqual(['folder', 'tag', 'note']);
     const notePost = calls.filter((c) => c.path === '/notes');
     expect(notePost).toHaveLength(1); // 回收站那条被跳过
+  });
+
+  it('保留原 note id 并重映射 folderId（AAD 绑定 + 归属）', async () => {
+    const { api, calls } = fakeApi({
+      'POST /folders': () => ({ id: 'f-new' }),
+      'POST /tags': () => ({ id: 'g1' }),
+      'POST /notes': () => ({ id: 'n1' }),
+    });
+    const repo = new RemoteRepository(() => api);
+    await repo.importBackup(payload as never);
+
+    const notePost = calls.find((c) => c.path === '/notes');
+    // id 必须原样带上：否则服务端换新 id，密文 AAD 对不上，整库解密失败
+    expect(notePost?.body).toMatchObject({ id: 'n1' });
+    // folderId 必须重映射到新建文件夹的 id，否则服务端归一为 null（落未分类）
+    expect(notePost?.body).toMatchObject({ folderId: 'f-new' });
+  });
+
+  it('嵌套文件夹：子文件夹的 parentId 也重映射到新父 id', async () => {
+    const nested = {
+      ...payload,
+      folders: [
+        { id: 'f-root', name: 'R', parentId: null, icon: null, depth: 1, branch: null },
+        { id: 'f-child', name: 'C', parentId: 'f-root', icon: null, depth: 2, branch: null },
+      ],
+      notes: [note('n1', { folderId: 'f-child' })],
+    };
+    let seq = 0;
+    const { api, calls } = fakeApi({
+      'POST /folders': () => {
+        seq += 1;
+        return { id: `new-${seq}` };
+      },
+      'POST /tags': () => ({ id: 'g1' }),
+      'POST /notes': () => ({ id: 'n1' }),
+    });
+    const repo = new RemoteRepository(() => api);
+    await repo.importBackup(nested as never);
+
+    const folderPosts = calls.filter((c) => c.path === '/folders');
+    expect(folderPosts).toHaveLength(2);
+    expect(folderPosts[0]?.body).toMatchObject({ name: 'R', parentId: null });
+    expect(folderPosts[1]?.body).toMatchObject({ name: 'C', parentId: 'new-1' });
+    expect(calls.find((c) => c.path === '/notes')?.body).toMatchObject({
+      id: 'n1',
+      folderId: 'new-2',
+    });
   });
 
   it('只吞 409，其余错误上抛（防静默丢数据）', async () => {

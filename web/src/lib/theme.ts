@@ -11,15 +11,18 @@
 import { THEME_SEEDS, buildThemeTokens } from '@dustnote/shared';
 import type { ThemeId, Mode, Preferences } from './store';
 
-/** 主题元信息：id 必须与 shared 的种子表一致（下面有编译期外的自检） */
-export const THEMES: { id: ThemeId; name: string }[] = [
-  { id: 'mint-dawn', name: '尘心晨光' },
-  { id: 'mist-blue', name: '雾霭蓝调' },
-  { id: 'dusk-forest', name: '暮色森林' },
-  { id: 'caramel-warm', name: '焦糖暖光' },
-  { id: 'sakura-pink', name: '樱粉物语' },
-  { id: 'minimal-white', name: '极简白' },
-  { id: 'liquid-glass', name: '液态玻璃' },
+/**
+ * 主题元信息：id 必须与 shared 的种子表一致（下面有编译期外的自检）。
+ * 显示名不进代码，统一由词典 `settings.theme_<id>` 提供（见 ThemeCard）。
+ */
+export const THEMES: { id: ThemeId }[] = [
+  { id: 'mint-dawn' },
+  { id: 'mist-blue' },
+  { id: 'dusk-forest' },
+  { id: 'caramel-warm' },
+  { id: 'sakura-pink' },
+  { id: 'minimal-white' },
+  { id: 'liquid-glass' },
 ];
 
 // 防漂移：UI 列表与 shared 种子表必须一一对应（新增主题只改 shared 就会在这里报错）

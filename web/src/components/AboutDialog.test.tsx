@@ -57,8 +57,9 @@ describe('AboutDialog', () => {
 
   it('渲染隐私 / 服务条款 / 许可 链接', () => {
     const r = render(<AboutDialog onClose={() => undefined} />);
-    expect(r.container.textContent).toContain('隐私政策');
-    expect(r.container.textContent).toContain('服务条款');
-    expect(r.container.textContent).toContain('开源许可');
+    // i18n 是桩（t 返回 key），断言只关心 key 名
+    expect(r.container.textContent).toContain('about.privacy');
+    expect(r.container.textContent).toContain('about.terms');
+    expect(r.container.textContent).toContain('about.licenses');
   });
 });

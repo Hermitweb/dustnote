@@ -298,7 +298,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
       wrappedMasterKeyRc: wrappedRc,
       pwSalt: toBase64(pwSalt),
       rcSalt: toBase64(rcSalt),
-      deviceName: '小程序',
+      deviceName: t('auth.device_name'),
     });
 
     persistToken(r.accessToken);
@@ -333,7 +333,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
       );
       salt = status.pwSalt;
       kdfParams = status.kdfParams;
-      if (!salt) throw new Error('系统未初始化');
+      if (!salt) throw new Error(t('auth.system_not_initialized'));
     } else {
       try {
         const status = await getApi().get<{ kdfParams?: KdfParams }>('/auth/status');
@@ -346,7 +346,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
     const pw = await deriveSecrets(password, fromBase64(salt), kdfParams);
     const body: { authKey: string; deviceName: string; totpCode?: string } = {
       authKey: toBase64(pw.authKey),
-      deviceName: '小程序',
+      deviceName: t('auth.device_name'),
     };
     if (totpCode) body.totpCode = totpCode;
     const r = await getApi().post<{
@@ -418,10 +418,10 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
   async unlockStandalone(password: string): Promise<void> {
     const { localAuthBlob, lockoutState } = get();
     const blob = localAuthBlob ?? loadLocalAuthBlobSync();
-    if (!blob) throw new Error('未初始化');
+    if (!blob) throw new Error(t('auth.not_initialized'));
     if (isLocked(lockoutState)) {
       const remaining = remainingLockoutMs(lockoutState);
-      throw new Error(`账号已锁定，请 ${Math.ceil(remaining / 1000)} 秒后重试`);
+      throw new Error(t('auth.locked_seconds', { sec: Math.ceil(remaining / 1000) }));
     }
 
     const result = await unlockLocalAuth(password, blob, KDF_PARAMS_MOBILE);
@@ -430,9 +430,9 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
       saveLockoutStateSync(newState);
       set({ lockoutState: newState });
       if (isLocked(newState)) {
-        throw new Error(`密码错误次数过多，账号已锁定 ${LOCAL_LOCKOUT_DURATION_MS / 60000} 分钟`);
+        throw new Error(t('auth.locked_minutes', { min: LOCAL_LOCKOUT_DURATION_MS / 60000 }));
       }
-      throw new Error('主密码错误');
+      throw new Error(t('auth.master_password_wrong'));
     }
 
     const successState = recordSuccessfulAttempt();
@@ -452,10 +452,10 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
     await ensureRandomReady();
     const { localAuthBlob } = get();
     const blob = localAuthBlob ?? loadLocalAuthBlobSync();
-    if (!blob) throw new Error('未初始化');
+    if (!blob) throw new Error(t('auth.not_initialized'));
     const result = await recoverLocalAuth(recoveryCode, newPassword, blob, KDF_PARAMS_MOBILE);
     if (!result.success || !result.blob || !result.masterKey || !result.recoveryCode) {
-      throw new Error('恢复码错误');
+      throw new Error(t('auth.recovery_code_wrong'));
     }
     saveLocalAuthBlobSync(result.blob);
     saveLockoutStateSync({ ...INITIAL_LOCKOUT_STATE });
@@ -478,7 +478,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
 
   async changePassword(oldPassword: string, newPassword: string): Promise<string | null> {
     await ensureRandomReady();
-    if (newPassword.length < 6) throw new Error('新密码至少 6 位');
+    if (newPassword.length < 6) throw new Error(t('auth.password_min_length'));
     const mode = useModeStore.getState().mode;
 
     // 单机模式：本地校验旧密码后，用同一把 masterKey + 新密码重建完整 blob
@@ -486,14 +486,16 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
     if (mode === 'standalone') {
       const { localAuthBlob, lockoutState } = get();
       const blob = localAuthBlob ?? loadLocalAuthBlobSync();
-      if (!blob) throw new Error('未初始化');
+      if (!blob) throw new Error(t('auth.not_initialized'));
       if (isLocked(lockoutState)) {
         throw new Error(
-          `账号已锁定，请 ${Math.ceil(remainingLockoutMs(lockoutState) / 1000)} 秒后重试`
+          t('auth.locked_seconds', { sec: Math.ceil(remainingLockoutMs(lockoutState) / 1000) })
         );
       }
       const verify = await unlockLocalAuth(oldPassword, blob, KDF_PARAMS_MOBILE);
-      if (!verify.success || !verify.masterKey) throw new Error('当前密码错误');
+      if (!verify.success || !verify.masterKey) {
+        throw new Error(t('auth.current_password_wrong'));
+      }
       const newAuth = await buildLocalAuthBlobForMasterKey(verify.masterKey, newPassword);
       saveLocalAuthBlobSync(newAuth.blob);
       saveLockoutStateSync({ ...INITIAL_LOCKOUT_STATE });
@@ -535,7 +537,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
 
   async recoverOnline(recoveryCode: string, newPassword: string): Promise<void> {
     await ensureRandomReady();
-    if (newPassword.length < 6) throw new Error('新密码至少 6 位');
+    if (newPassword.length < 6) throw new Error(t('auth.password_min_length'));
     // v2：先取恢复码派生所需的 rc_salt + 账号 KDF 参数（直接用服务端记录的参数）
     const recoveryParams = await getApi().get<{
       rcSalt: string;
@@ -556,7 +558,7 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
       wrappedMasterKey: Ciphertext;
     }>('/auth/recover', {
       recoveryAuthKey: toBase64(rc.authKey),
-      deviceName: '小程序',
+      deviceName: t('auth.device_name'),
     });
 
     // 解封出来的是原来那把 masterKey：历史笔记照常能解开
@@ -620,7 +622,7 @@ export function getApi(): ApiClient {
     baseUrl = '/api/v1';
   } else {
     // weapp 未配置 serverUrl：抛错让上层 UI 友好提示
-    throw new Error('未配置服务器地址，请在设置中重新选择联机模式并填写服务器地址');
+    throw new Error(t('auth.server_not_configured'));
   }
   // 401 恢复路径：先用 refresh token 静默续签（单飞），成功则换新 token 重放
   // 原请求；刷新失败（宽限期已过/设备被吊销/无 refresh token）才锁定回解锁页。

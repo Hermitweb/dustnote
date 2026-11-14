@@ -10,24 +10,9 @@
 
 import { useTranslation } from 'react-i18next';
 import { useEffect } from 'react';
-import { isTauri } from '../lib/platform';
+import { openExternalUrl } from '../lib/open-url';
 import { Logo } from './Logo';
 import { Modal } from './Modal';
-
-/** 打开外部 URL：Tauri 下走 opener 插件，Web 下走 window.open */
-async function openExternalUrl(url: string): Promise<void> {
-  const openUrlFn = (window as unknown as { __dustnoteOpenUrl?: (url: string) => Promise<void> })
-    .__dustnoteOpenUrl;
-  if (isTauri() && openUrlFn) {
-    try {
-      await openUrlFn(url);
-      return;
-    } catch {
-      // opener 插件失败时回退到 window.open
-    }
-  }
-  window.open(url, '_blank', 'noopener,noreferrer');
-}
 
 interface Props {
   onClose: () => void;
@@ -94,7 +79,7 @@ export function AboutDialog({ onClose }: Props) {
           }}
           className="cursor-pointer underline hover:text-surface-fg"
         >
-          隐私政策 / Privacy Policy
+          {t('about.privacy')}
         </a>
         <a
           href="https://github.com/Hermitweb/dustnote/blob/main/docs/terms-of-service.md"
@@ -108,7 +93,7 @@ export function AboutDialog({ onClose }: Props) {
           }}
           className="cursor-pointer underline hover:text-surface-fg"
         >
-          服务条款 / Terms
+          {t('about.terms')}
         </a>
         <a
           href="https://github.com/Hermitweb/dustnote/blob/main/THIRD_PARTY_NOTICES.md"
@@ -122,7 +107,7 @@ export function AboutDialog({ onClose }: Props) {
           }}
           className="cursor-pointer underline hover:text-surface-fg"
         >
-          开源许可 / Licenses
+          {t('about.licenses')}
         </a>
       </div>
 

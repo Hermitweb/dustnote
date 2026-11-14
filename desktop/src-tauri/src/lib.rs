@@ -9,7 +9,7 @@
 
 use std::sync::Mutex;
 use tauri::{
-    menu::{Menu, MenuItem, Submenu},
+    menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
     Emitter, Manager, WindowEvent,
 };
@@ -76,7 +76,19 @@ async fn download_and_run_installer(
         return Err("非法的下载地址".into());
     }
 
-    let resp = reqwest::get(&url).await.map_err(|e| format!("下载失败：{}", e))?;
+    // 显式超时：reqwest 默认客户端**没有超时**，CDN 连接半开（有 TCP 连接、
+    // 不再吐字节）会让这个 async 任务永久挂起，前端进度条停在原处且无法取消。
+    // connect_timeout 管建连，read_timeout 管「两个数据块之间」的空档。
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(30))
+        .read_timeout(std::time::Duration::from_secs(120))
+        .build()
+        .map_err(|e| format!("初始化下载客户端失败：{}", e))?;
+    let resp = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| format!("下载失败：{}", e))?;
     if !resp.status().is_success() {
         return Err(format!("下载失败：HTTP {}", resp.status()));
     }

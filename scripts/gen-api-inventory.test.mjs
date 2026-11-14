@@ -120,6 +120,49 @@ test('解析不到源文件的 router 必须被报出来，而不是静默少一
   assert.equal(rows.length, 5, '其余路由仍要正常收全（auth 2 + note 2 + share 1）');
 });
 
+test('Prettier 折行的 router.METHOD( 换行写法也要解析，不能静默漏掉', () => {
+  const routes = {
+    'server/src/routes/auth.ts': [
+      'authRouter.post(',
+      "  '/auth/unlock',",
+      '  h);',
+      'authRouter.post(',
+      '  // 折行后夹注释：路径在再下一行',
+      "  '/auth/recover',",
+      '  h);',
+      "authRouter.get('/auth/status', h);",
+    ].join(String.fromCharCode(10)),
+  };
+  const read = (p) => (p in routes ? routes[p] : fake()(p));
+  const { rows } = buildInventory(read);
+  const paths = rows.map((r) => r.method + ' ' + r.path);
+  assert.ok(paths.includes('POST /api/v1/auth/unlock'), '折行注册的路由要进清单');
+  assert.ok(paths.includes('POST /api/v1/auth/recover'), '折行夹注释也要进清单');
+  assert.ok(paths.includes('GET /api/v1/auth/status'), '同文件里单行写法不受影响');
+});
+
+test('一个文件里多个 Router 时按挂载符号归属，不重复计也不串行', () => {
+  const app = [
+    "import { sharesRouter, publicSharesRouter } from './routes/shares.js';",
+    "app.use('/api/v1', sharesRouter);",
+    "app.use('/api/v1', publicSharesRouter);",
+  ].join(String.fromCharCode(10));
+  const routes = {
+    'server/src/routes/shares.ts': [
+      "sharesRouter.get('/shares', h);",
+      "sharesRouter.delete('/shares/:id', h);",
+      "publicSharesRouter.post('/share/public/:token', h);",
+    ].join(String.fromCharCode(10)),
+  };
+  const read = (p) => (p === 'server/src/app.ts' ? app : p in routes ? routes[p] : fake()(p));
+  const { rows } = buildInventory(read);
+  assert.equal(rows.length, 3, '每条路由只出现一次');
+  const byPath = Object.fromEntries(rows.map((r) => [r.method + ' ' + r.path, r.router]));
+  assert.equal(byPath['GET /api/v1/shares'], 'sharesRouter');
+  assert.equal(byPath['DELETE /api/v1/shares/:id'], 'sharesRouter');
+  assert.equal(byPath['POST /api/v1/share/public/:token'], 'publicSharesRouter');
+});
+
 test('openapi 覆盖数按参数名归一后统计', () => {
   const { rows } = buildInventory(fake());
   const spec = [

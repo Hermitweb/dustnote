@@ -84,6 +84,7 @@ export function envNamesIn(text, kind) {
     /process\.env\.([A-Z][A-Z0-9_]{2,})/g, // 点号写法
     /process\.env\[\s*['"]([A-Z][A-Z0-9_]{2,})['"]\s*\]/g, // 方括号写法
     /getEnv(?:Opt)?\(\s*['"]([A-Z][A-Z0-9_]{2,})['"]/g, // server/src/env.ts 的集中读法
+    /getPositiveInt\(\s*['"]([A-Z][A-Z0-9_]{2,})['"]/g, // 带校验的整数读法（同名）
   ];
   if (kind === 'interp') {
     pats.push(/[$][{]([A-Z][A-Z0-9_]{2,})(?::[^}]*)?[}]/g); // 变量插值：dollar 加大括号的 VAR，以及 VAR:-默认值

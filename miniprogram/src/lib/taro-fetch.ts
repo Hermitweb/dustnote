@@ -9,6 +9,7 @@
  */
 import Taro from '@tarojs/taro';
 import type { FetchFn } from '@dustnote/shared';
+import { t } from './i18n';
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 
@@ -35,6 +36,6 @@ export const taroFetch: FetchFn = (url, init) =>
           },
         });
       },
-      fail: (err) => reject(new Error(err.errMsg || '网络请求失败')),
+      fail: (err) => reject(new Error(err.errMsg || t('errors.network_failed'))),
     });
   });

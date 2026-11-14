@@ -13,7 +13,7 @@
  * 功能：多选批量操作、视图切换、文件夹筛选
  */
 
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { View, Text, ScrollView, Image } from '@tarojs/components';
 import { FInput } from '../../components/FInput';
 import logoUrl from '../../assets/logo.png';
@@ -42,6 +42,7 @@ import {
   wrapKey,
   toBase64Url,
   apiErrorCode,
+  LEGACY_TOTP_MESSAGE,
   type Template,
   formatNoteStamp,
 } from '@dustnote/shared';
@@ -319,41 +320,52 @@ function IndexBody() {
   };
 
   // ---------- 多选 ----------
-  // 搜索排名(每次渲染最多算一次,避免逐笔记重复检索)
   const searchQueryTrimmed = searchQuery.trim();
-  const searchRank = (() => {
+  // 搜索排名：只在查询词或明文表变化时重算。此前是渲染内联 IIFE，
+  // 每次渲染（含与搜索无关的 notes/筛选/选择态变化）都全量跑一遍倒排检索。
+  const searchRank = useMemo(() => {
     const rank = new Map<string, number>();
     if (!searchQueryTrimmed) return rank;
     searchIndexRef.current
       .search(searchQueryTrimmed)
       .forEach((hit, idx) => rank.set(hit.noteId, idx));
     return rank;
-  })();
-  const visibleNotes = notes
-    .filter((n) => {
-      if (viewMode === 'all') {
-        if (n.deletedAt) return false;
-        if (selectedFolderId !== null && n.folderId !== selectedFolderId) return false;
-        return true;
-      }
-      if (viewMode === 'favorite') return n.isFavorite && !n.deletedAt;
-      return !!n.deletedAt;
-    })
-    .filter((n) => {
-      if (activeTag && !(plains[n.id]?.tags ?? []).includes(activeTag)) return false;
-      // 无搜索词时放行全部(2.5.34 搜索重构丢失此守卫导致列表恒空)
-      if (!searchQueryTrimmed) return true;
-      return searchRank.has(n.id);
-    })
-    .sort((a, b) =>
-      viewMode === 'trash'
-        ? b.serverUpdatedAt.localeCompare(a.serverUpdatedAt)
-        : a.isPinned === b.isPinned
-          ? b.serverUpdatedAt.localeCompare(a.serverUpdatedAt)
-          : a.isPinned
-            ? -1
-            : 1
-    );
+    // plains 是经 searchIndexRef 的间接依赖：load() 先重建索引再 setPlains，
+    // 不列进依赖数组则明文更新后搜索仍命中旧索引（与 web note-scope 同口径）。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQueryTrimmed, plains]);
+
+  // 可见列表：同样只在依赖变化时重算（过滤 + 排序是 O(N log N)，
+  // 没必要在每次状态翻转时重跑）
+  const visibleNotes = useMemo(
+    () =>
+      notes
+        .filter((n) => {
+          if (viewMode === 'all') {
+            if (n.deletedAt) return false;
+            if (selectedFolderId !== null && n.folderId !== selectedFolderId) return false;
+            return true;
+          }
+          if (viewMode === 'favorite') return n.isFavorite && !n.deletedAt;
+          return !!n.deletedAt;
+        })
+        .filter((n) => {
+          if (activeTag && !(plains[n.id]?.tags ?? []).includes(activeTag)) return false;
+          // 无搜索词时放行全部(2.5.34 搜索重构丢失此守卫导致列表恒空)
+          if (!searchQueryTrimmed) return true;
+          return searchRank.has(n.id);
+        })
+        .sort((a, b) =>
+          viewMode === 'trash'
+            ? b.serverUpdatedAt.localeCompare(a.serverUpdatedAt)
+            : a.isPinned === b.isPinned
+              ? b.serverUpdatedAt.localeCompare(a.serverUpdatedAt)
+              : a.isPinned
+                ? -1
+                : 1
+        ),
+    [notes, plains, viewMode, selectedFolderId, activeTag, searchQueryTrimmed, searchRank]
+  );
 
   const enterSelect = useCallback((id: string) => {
     setSelecting(true);
@@ -423,7 +435,7 @@ function IndexBody() {
     let fail = 0;
     for (const id of ids) {
       try {
-        await repo.updateNote(id, { [field]: val } as any);
+        await repo.updateNote(id, field === 'isPinned' ? { isPinned: val } : { isFavorite: val });
         ok++;
       } catch {
         fail++;
@@ -489,7 +501,7 @@ function IndexBody() {
   // 行内置顶切换
   const pinSingle = async (n: Note) => {
     try {
-      await getRepo().updateNote(n.id, { isPinned: !n.isPinned } as any);
+      await getRepo().updateNote(n.id, { isPinned: !n.isPinned });
       await load();
     } catch {
       Taro.showToast({ title: t('common.save_failed'), icon: 'none' });
@@ -739,7 +751,7 @@ function IndexBody() {
         const msg = err instanceof Error ? err.message : '';
         // 开启了两步验证的账号：解锁页追加 6 位验证码输入
         // 技术债清理：错误码优先（不再硬匹配中文文案）
-        if (apiErrorCode(err) === 'totp_required' || msg.includes('两步验证码')) {
+        if (apiErrorCode(err) === 'totp_required' || msg.includes(LEGACY_TOTP_MESSAGE)) {
           setShowTotp(true);
           Taro.showToast({ title: t('unlock.err_totp'), icon: 'none' });
         } else {
@@ -961,7 +973,9 @@ function IndexBody() {
                     tplName = ct.name;
                     const env = parseEnvelope(ct.content);
                     const pt = await decryptNote(masterKey, env);
-                    content = pt.content;
+                    // 与 web / 安卓口径一致：自定义模板同样做占位符替换，
+                    // 否则同一模板在小程序里会留下字面量 {{date}}
+                    content = fillTemplatePlaceholders(pt.content);
                   }
                   if (!tplName) return;
                   // 选目标文件夹（与 FAB 新建一致的必选逻辑）
@@ -1099,7 +1113,7 @@ function IndexBody() {
                       onClick={async () => {
                         try {
                           const repo = getRepo();
-                          await repo.updateNote(n.id, { isFavorite: !n.isFavorite } as any);
+                          await repo.updateNote(n.id, { isFavorite: !n.isFavorite });
                           await load();
                         } catch {
                           Taro.showToast({ title: t('common.save_failed'), icon: 'none' });
@@ -1235,8 +1249,10 @@ function IndexBody() {
                     });
                     Taro.showToast({ title: t('index.offline_queued'), icon: 'none' });
                     return;
-                  } catch {
-                    /* 入队失败按普通创建失败处理 */
+                  } catch (queueErr) {
+                    // 队列已满等平台错误：给出具体原因,而不是和"网络坏"混为一谈
+                    Taro.showToast({ title: errorText(queueErr), icon: 'none', duration: 3000 });
+                    return;
                   }
                 }
                 Taro.showToast({ title: t('common.create_failed'), icon: 'none' });

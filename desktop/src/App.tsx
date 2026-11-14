@@ -18,10 +18,11 @@
 
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isTauri } from './lib/tauri';
+import { isTauri } from './lib/platform';
 import { registerAutostartApi } from './lib/autostart';
 import { registerUpdaterApi, useUpdater } from './lib/updater';
 import { notifyUpdateAvailable } from './lib/notifications';
+import { getWindowBridge } from '@dustnote/shared';
 // 复用 @dustnote/web 的 App 组件与 store（经包 exports，不再跨包相对深导入）
 import WebApp from '@dustnote/web';
 import { useStore } from '@dustnote/web/store';
@@ -35,17 +36,12 @@ import { useStore } from '@dustnote/web/store';
 function registerDesktopApis() {
   // 1. 打开外部 URL（GitHub 链接等）：使用 opener 插件调用系统默认浏览器
   void import('@tauri-apps/plugin-opener').then(({ openUrl }) => {
-    (window as unknown as { __dustnoteOpenUrl: (url: string) => Promise<void> }).__dustnoteOpenUrl =
-      (url: string) => openUrl(url);
+    getWindowBridge().__dustnoteOpenUrl = (url) => openUrl(url);
   });
 
   // 2. 原生保存对话框 + 写文件：供导出备份/批量导出使用
   void import('@tauri-apps/api/core').then(({ invoke }) => {
-    (
-      window as unknown as {
-        __dustnoteSaveFile: (filename: string, content: Uint8Array) => Promise<string | null>;
-      }
-    ).__dustnoteSaveFile = async (filename: string, content: Uint8Array) => {
+    getWindowBridge().__dustnoteSaveFile = async (filename, content) => {
       // Uint8Array → Vec<u8>：Tauri invoke 要求 plain object，先转 Array
       const result = await invoke<string | null>('save_file_dialog', {
         filename,
@@ -62,19 +58,13 @@ function registerTrayApi() {
     const { invoke: invokeCore } = await import('@tauri-apps/api/core');
     return invokeCore<T>(cmd, args);
   };
-  (
-    window as unknown as { __dustnoteSetTrayTooltip: (tooltip: string) => void }
-  ).__dustnoteSetTrayTooltip = (tooltip: string) => {
+  getWindowBridge().__dustnoteSetTrayTooltip = (tooltip) => {
     void invoke('set_tray_tooltip', { tooltip }).catch(() => undefined);
   };
-  (
-    window as unknown as { __dustnoteSetTrayMenuLang: (lang: string) => void }
-  ).__dustnoteSetTrayMenuLang = (lang: string) => {
+  getWindowBridge().__dustnoteSetTrayMenuLang = (lang) => {
     void invoke('set_tray_menu_lang', { lang }).catch(() => undefined);
   };
-  (
-    window as unknown as { __dustnoteSetContentProtected: (protected_: boolean) => void }
-  ).__dustnoteSetContentProtected = (protected_: boolean) => {
+  getWindowBridge().__dustnoteSetContentProtected = (protected_) => {
     void invoke('set_content_protected', { protected: protected_ }).catch(() => undefined);
   };
 }
@@ -100,17 +90,13 @@ export function App() {
 
       // 托盘菜单跟随应用语言;截屏偏好(localStorage)恢复
       const syncTrayLang = () => {
-        (
-          window as unknown as { __dustnoteSetTrayMenuLang?: (lang: string) => void }
-        ).__dustnoteSetTrayMenuLang?.(i18n.language);
+        getWindowBridge().__dustnoteSetTrayMenuLang?.(i18n.language);
       };
       syncTrayLang();
       i18n.on('languageChanged', syncTrayLang);
       try {
         const allowScreenshot = localStorage.getItem('dustnote_allow_screenshot') === '1';
-        (
-          window as unknown as { __dustnoteSetContentProtected?: (v: boolean) => void }
-        ).__dustnoteSetContentProtected?.(!allowScreenshot);
+        getWindowBridge().__dustnoteSetContentProtected?.(!allowScreenshot);
       } catch {
         /* ignore */
       }
@@ -172,8 +158,7 @@ export function App() {
   useEffect(() => {
     if (!isTauri()) return undefined;
     const setTip = () => {
-      const api = (window as unknown as { __dustnoteSetTrayTooltip?: (t: string) => void })
-        .__dustnoteSetTrayTooltip;
+      const api = getWindowBridge().__dustnoteSetTrayTooltip;
       if (!api) return;
       const count = useStore.getState().pendingCount;
       api(

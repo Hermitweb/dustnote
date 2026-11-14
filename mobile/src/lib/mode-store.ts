@@ -16,6 +16,7 @@ import {
   type ModeStoreState,
   toModeState,
 } from '@dustnote/client-core';
+import i18n from './i18n';
 
 const STORAGE_KEY = MODE_STORAGE_KEY;
 
@@ -88,7 +89,7 @@ export function resolveBaseUrl(): string {
   const { mode, serverUrl } = getCurrentMode();
   if (mode === 'online') {
     if (!serverUrl) {
-      throw new Error('联机模式未配置服务器地址');
+      throw new Error(i18n.t('common.server_not_configured'));
     }
     // 与 miniprogram 端一致：先去除尾部斜杠，避免用户输入 http://host:3210/ 时拼出 //api/v1
     const trimmed = serverUrl.replace(/\/+$/, '');

@@ -59,9 +59,20 @@ describe('config', () => {
     expect(out).toContain('"platform": "desktop"');
   });
 
-  it('generatePlatformConfig: miniprogram 输出常量声明', () => {
+  it('generatePlatformConfig: miniprogram 输出构建命令（相对地址走占位提示）', () => {
     const out = generatePlatformConfig('miniprogram');
-    expect(out).toContain('API_BASE');
+    expect(out).toContain('DUSTNOTE_DEPLOY_URL=');
+    expect(out).toContain('pnpm build:miniprogram');
+    // 旧版这里让用户手改 auth.ts 的 API_BASE；该常量已不存在，不该再出现
+    expect(out).not.toContain('API_BASE');
+    expect(out).toContain('相对路径');
+  });
+
+  it('generatePlatformConfig: miniprogram 绝对地址直接进构建命令', () => {
+    saveConfig({ apiBase: 'https://notes.example.com/api/v1' });
+    const out = generatePlatformConfig('miniprogram');
+    expect(out).toContain('DUSTNOTE_DEPLOY_URL=https://notes.example.com pnpm build:miniprogram');
+    expect(out).not.toContain('相对路径');
   });
 
   it('generatePlatformConfig: ios 输出带 miniprogramAppId', () => {

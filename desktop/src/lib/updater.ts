@@ -14,19 +14,16 @@
  */
 
 import { invoke } from '@tauri-apps/api/core';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { listen } from '@tauri-apps/api/event';
 import { useEffect, useState } from 'react';
-import { isTauri } from './tauri';
+import { isTauri } from './platform';
+import i18n from '@dustnote/web/i18n';
 import { useModeStore } from '@dustnote/web/mode-store';
 import { getDeviceId } from '@dustnote/web/device';
+import { getWindowBridge, type UpdaterApi } from '@dustnote/shared';
 
-/** 更新检查结果（对应 Rust 侧结构；保持与旧 Velopack 版接口形状一致） */
-export interface UpdateCheckResult {
-  updateAvailable: boolean;
-  targetVersion: string | null;
-  currentVersion: string;
-  isDowngrade: boolean;
-}
+/** 更新检查结果（对应 Rust 侧结构；契约见 shared/desktop-bridges.ts） */
+export type { UpdateCheckResult } from '@dustnote/shared';
 
 /** Rust 侧结构化错误 */
 interface UpdaterError {
@@ -43,18 +40,6 @@ export type UpdaterState =
   | 'ready'
   | 'uptodate'
   | 'error';
-
-/** 暴露给 web SettingsDialog 的精简 API */
-export interface UpdaterApi {
-  checkForUpdates: () => Promise<UpdateCheckResult>;
-  downloadUpdates: () => Promise<boolean>;
-  applyAndRestart: () => Promise<void>;
-  getPendingUpdate: () => Promise<string | null>;
-  getCurrentVersion: () => Promise<string>;
-  onDownloadProgress: (cb: (pct: number) => Promise<void> | void) => Promise<UnlistenFn>;
-}
-
-const UPDATER_GLOBAL = '__DUSTNOTE_UPDATER__';
 
 /** manifest 返回的 Windows 安装包直链 + 哈希（checkForUpdates 成功后缓存） */
 let cachedInstallerUrl: string | null = null;
@@ -88,7 +73,7 @@ async function fetchManifest(): Promise<{
   installerSha256: string | null;
 }> {
   const { serverUrl } = useModeStore.getState();
-  if (!serverUrl) throw Object.assign(new Error('未配置服务器地址'), { kind: 'NoServer' });
+  if (!serverUrl) throw Object.assign(new Error(i18n.t('updater.no_server')), { kind: 'NoServer' });
   const apiBase = `${serverUrl.replace(/\/+$/, '')}/api/v1`;
   const deviceId = await getDeviceId();
   const controller = new AbortController();
@@ -116,7 +101,7 @@ async function fetchManifest(): Promise<{
       };
     };
     const latestVersion = m.latest?.version ?? '';
-    if (!latestVersion) throw new Error('manifest 缺少 latest.version');
+    if (!latestVersion) throw new Error(i18n.t('updater.manifest_version'));
     // 按本机 CPU 架构选安装包：Rust std::env::consts::ARCH（Windows ARM64 上
     // navigator UA 会伪装 x64，不能依赖浏览器判断）；旧服务器清单没有
     // windowsArm64 字段时回退 x64 包。
@@ -176,7 +161,7 @@ export function registerUpdaterApi(): void {
       // fail-closed:服务端自托管清单必带 sha256——缺失说明清单异常,
       // 无校验执行安装包不可接受(此前空 hash 静默跳过校验)
       if (!cachedInstallerSha256) {
-        throw new Error('安装包缺少校验值，已取消更新（请稍后重试或手动下载）');
+        throw new Error(i18n.t('updater.installer_no_hash'));
       }
       // 白名单按 URL origin 归一化（字符串前缀匹配会被端口书写差异
       // 坑到：serverUrl 带 :443、manifest 不带，同一来源判为不同）。
@@ -205,15 +190,14 @@ export function registerUpdaterApi(): void {
     onDownloadProgress: (cb) =>
       listen<number>('updater://download-progress', (e) => void cb(e.payload)),
   };
-  (window as unknown as Record<string, unknown>)[UPDATER_GLOBAL] = api;
+  getWindowBridge().__DUSTNOTE_UPDATER__ = api;
 }
 
 /** 读取已注册的更新 API（仅在 Tauri 环境下返回） */
 export function getUpdaterApi(): UpdaterApi | null {
   if (!isTauri()) return null;
   if (typeof window === 'undefined') return null;
-  const api = (window as unknown as Record<string, unknown>)[UPDATER_GLOBAL];
-  return (api as UpdaterApi) ?? null;
+  return getWindowBridge().__DUSTNOTE_UPDATER__ ?? null;
 }
 
 /**
@@ -250,7 +234,7 @@ export function useUpdater(): {
     try {
       // 超时保护：网络挂起时避免界面卡死（15s，含 manifest 请求）
       const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('检查更新超时，请稍后重试')), 15_000)
+        setTimeout(() => reject(new Error(i18n.t('updater.check_timeout'))), 15_000)
       );
       const r = await Promise.race([api.checkForUpdates(), timeoutPromise]);
       setCurrentVersion(r.currentVersion);
@@ -272,7 +256,7 @@ export function useUpdater(): {
     try {
       // NSIS 包约 100-200MB，按较慢网络放宽超时（10 分钟）
       const downloadTimeout = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('下载超时')), 600_000)
+        setTimeout(() => reject(new Error(i18n.t('updater.download_timeout'))), 600_000)
       );
       const ok = await Promise.race([api.downloadUpdates(), downloadTimeout]);
       // 'ready' = 安装向导已启动，用户在向导中完成升级

@@ -532,7 +532,10 @@ describe('offline-slice flushQueue/clearLocalData/resolveConflictChoice', () => 
         masterKey: null,
         pendingConflicts: [conflict],
       });
-      await expect(actions.resolveConflictChoice('n1', 'local')).rejects.toThrow(/未解锁/);
+      // i18n 是桩（t 返回 key），断言只关心 key 名
+      await expect(actions.resolveConflictChoice('n1', 'local')).rejects.toThrow(
+        /common\.not_unlocked/
+      );
     });
 
     it('choice=local → PATCH 用 local 的 plaintext + isPinned/favorite/folderId', async () => {

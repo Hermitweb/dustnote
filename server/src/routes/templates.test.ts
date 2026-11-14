@@ -109,6 +109,22 @@ describe('POST /api/v1/templates', () => {
     expect(res.body.id).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it('bookmark 分类被接受（与 shared TemplateCategory 契约一致）', async () => {
+    // 契约漂移回归：shared 的 TemplateCategory 含 'bookmark'，服务端 enum
+    // 曾漏项,客户端创建书签模板必被 400 打回。
+    const res = await supertest(app()).post('/templates').send({
+      name: 'Bookmark',
+      category: 'bookmark',
+      icon: 'link',
+      content: '{}',
+    });
+    expect(res.status).toBe(201);
+    const row = testDb.prepare('SELECT category FROM templates WHERE id = ?').get(res.body.id) as {
+      category: string;
+    };
+    expect(row.category).toBe('bookmark');
+  });
+
   it('缺 name → 400 invalid_body', async () => {
     const res = await supertest(app()).post('/templates').send({ content: '{}' });
     expect(res.status).toBe(400);

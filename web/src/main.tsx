@@ -6,6 +6,7 @@ import { initSentry, captureException, Sentry } from './lib/sentry';
 import { installErrorReporter } from './lib/error-reporter';
 import { canRegisterServiceWorker } from './lib/env';
 import { CARD_BTN_PRIMARY, StatePlate } from './components/StatePlate';
+import i18n from './lib/i18n';
 import './index.css';
 
 // Sentry 初始化（必须在 React 渲染之前；未配置 DSN 时为 no-op）
@@ -71,15 +72,15 @@ createRoot(root).render(
               size="card"
               illust="error"
               tone="danger"
-              title="应用遇到了问题"
+              title={i18n.t('error_boundary.title')}
               hint={
                 import.meta.env.PROD
-                  ? '错误已自动上报，请刷新页面或重启应用。'
+                  ? i18n.t('error_boundary.auto_reported')
                   : (error as Error).message
               }
               actions={
                 <button onClick={() => location.reload()} className={CARD_BTN_PRIMARY}>
-                  重新加载
+                  {i18n.t('error_boundary.reload')}
                 </button>
               }
             />

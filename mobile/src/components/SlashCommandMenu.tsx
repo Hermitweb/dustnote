@@ -5,6 +5,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, FlatList, StyleSheet } from 'react-native';
 import type { SlashCommand } from '../lib/slash-commands';
+import { slashLabel } from '../lib/slash-commands';
 import type { ThemeColors } from '../theme';
 import { IconOrText } from './Icon';
 
@@ -31,7 +32,7 @@ export function SlashCommandMenu({ commands, visible, onSelect, colors }: Props)
             onPress={() => onSelect(item)}
           >
             <IconOrText value={item.icon} size={18} color={colors.muted} />
-            <Text style={[styles.label, { color: colors.fg }]}>{item.label}</Text>
+            <Text style={[styles.label, { color: colors.fg }]}>{slashLabel(item)}</Text>
           </TouchableOpacity>
         )}
       />

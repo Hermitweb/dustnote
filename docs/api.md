@@ -17,7 +17,7 @@
 
 ## 端点清单
 
-共 **57** 条路由：公开 13 条、需 access token 44 条。认证=公开 指不要求 access token，但仍受客户端头校验与限流约束。
+共 **56** 条路由：公开 12 条、需 access token 44 条。认证=公开 指不要求 access token，但仍受客户端头校验与限流约束。
 
 | 方法 | 路径 | 认证 | 所属路由 |
 | --- | --- | --- | --- |
@@ -30,16 +30,17 @@
 | POST | `/api/v1/auth/lock` | 需要 | authRouter |
 | POST | `/api/v1/auth/logout` | 需要 | authRouter |
 | GET | `/api/v1/auth/me` | 需要 | authRouter |
+| POST | `/api/v1/auth/recover` | 公开 | authRouter |
 | GET | `/api/v1/auth/recovery-params` | 公开 | authRouter |
 | POST | `/api/v1/auth/refresh` | 公开 | authRouter |
+| POST | `/api/v1/auth/rewrap` | 需要 | authRouter |
+| POST | `/api/v1/auth/setup` | 公开 | authRouter |
 | GET | `/api/v1/auth/status` | 公开 | authRouter |
+| POST | `/api/v1/auth/unlock` | 公开 | authRouter |
 | DELETE | `/api/v1/devices/:id` | 需要 | devicesRouter |
 | DELETE | `/api/v1/devices` | 需要 | devicesRouter |
 | GET | `/api/v1/devices` | 需要 | devicesRouter |
 | POST | `/api/v1/diagnostics/reports` | 公开 | diagnosticsIngestRouter |
-| DELETE | `/api/v1/diagnostics` | 公开 | diagnosticsIngestRouter |
-| GET | `/api/v1/diagnostics` | 公开 | diagnosticsIngestRouter |
-| POST | `/api/v1/diagnostics/reports` | 需要 | diagnosticsViewRouter |
 | DELETE | `/api/v1/diagnostics` | 需要 | diagnosticsViewRouter |
 | GET | `/api/v1/diagnostics` | 需要 | diagnosticsViewRouter |
 | GET | `/api/v1/export/backup` | 需要 | exportRouter |
@@ -60,9 +61,7 @@
 | POST | `/api/v1/notes` | 需要 | notesRouter |
 | GET | `/api/v1/preferences` | 需要 | preferencesRouter |
 | PATCH | `/api/v1/preferences` | 需要 | preferencesRouter |
-| DELETE | `/api/v1/shares/:id` | 公开 | publicSharesRouter |
-| GET | `/api/v1/shares` | 公开 | publicSharesRouter |
-| POST | `/api/v1/shares` | 公开 | publicSharesRouter |
+| POST | `/api/v1/share/public/:token` | 公开 | publicSharesRouter |
 | GET | `/api/v1/config/server-endpoint` | 公开 | serverConfigRouter |
 | POST | `/api/v1/config/server-endpoint` | 公开 | serverConfigRouter |
 | DELETE | `/api/v1/shares/:id` | 需要 | sharesRouter |
@@ -79,7 +78,7 @@
 | POST | `/api/v1/templates` | 需要 | templatesRouter |
 | GET | `/api/v1/update-manifest` | 公开 | updateManifestRouter |
 
-关于 docs/openapi.yaml：它当前描述 13 个 path 分组，与上表 57 条中的 19 条对得上。未覆盖部分是**已知缺口**：补齐要逐个核对真实响应体，凑数只会得到一份看起来完整的假文档。
+关于 docs/openapi.yaml：它当前描述 13 个 path 分组，与上表 56 条中的 20 条对得上。未覆盖部分是**已知缺口**：补齐要逐个核对真实响应体，凑数只会得到一份看起来完整的假文档。
 
 ## 错误响应
 

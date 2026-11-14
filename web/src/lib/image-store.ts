@@ -8,6 +8,8 @@
  * 优化后：笔记内容只存 `![alt](dustnote-img://abc123)`（~40 字节），图片本体存在 IndexedDB
  */
 
+import i18n from './i18n';
+
 const IMAGE_STORE = 'dustnote-images';
 const DB_NAME = 'dustnote-image-store';
 const DB_VERSION = 1;
@@ -38,6 +40,7 @@ function openImageDb(): Promise<IDBDatabase> {
  * 还原后仍残留的引用必须替换为本占位，而不是渲染破图/空白——空白会让用户
  * 误以为笔记数据丢了。附件系统 v1（roadmap R2）落地前，这是数据风险的兜底。
  */
+
 export const MISSING_IMAGE_PLACEHOLDER =
   'data:image/svg+xml;charset=utf-8,' +
   encodeURIComponent(
@@ -52,7 +55,7 @@ export const MISSING_IMAGE_PLACEHOLDER =
 export function replaceMissingImageRefs(content: string): string {
   return content.replace(
     /!\[([^\]]*)\]\(dustnote-img:\/\/[a-z0-9]+\)/g,
-    (_m, alt: string) => `![${alt || '图片'}](${MISSING_IMAGE_PLACEHOLDER})`
+    (_m, alt: string) => `![${alt || i18n.t('common.image')}](${MISSING_IMAGE_PLACEHOLDER})`
   );
 }
 
@@ -95,48 +98,6 @@ export async function getImage(id: string): Promise<string | null> {
   });
 }
 
-/** 删除图片 */
-export async function deleteImage(id: string): Promise<void> {
-  const db = await openImageDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(IMAGE_STORE, 'readwrite');
-    tx.objectStore(IMAGE_STORE).delete(id);
-    tx.oncomplete = () => {
-      db.close();
-      resolve();
-    };
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error);
-    };
-  });
-}
-
-const DUSTNOTE_IMG_PROTOCOL = 'dustnote-img://';
-const BASE64_IMG_REGEX = /!\[([^\]]*)\]\(data:image\/[^;]+;base64,([A-Za-z0-9+/=]+)\)/g;
-
-/**
- * 优化笔记内容：提取 base64 图片到 IndexedDB，替换为引用标记
- *
- * 输入：`![photo](data:image/png;base64,iVBOR...)`
- * 输出：`![photo](dustnote-img://abc123)`
- */
-export async function optimizeNoteImages(content: string): Promise<string> {
-  let result = content;
-  const matches = [...content.matchAll(BASE64_IMG_REGEX)];
-  for (const match of matches) {
-    const [fullMatch, alt, base64] = match;
-    if (!fullMatch || !base64) continue;
-    try {
-      const id = await storeImage(base64);
-      result = result.replace(fullMatch, `![${alt}](${DUSTNOTE_IMG_PROTOCOL}${id})`);
-    } catch {
-      /* 存储失败时保留原始 base64 */
-    }
-  }
-  return result;
-}
-
 const DUSTNOTE_IMG_REGEX = /!\[([^\]]*)\]\(dustnote-img:\/\/([a-z0-9]+)\)/g;
 
 /**
@@ -161,11 +122,4 @@ export async function restoreNoteImages(content: string): Promise<string> {
     }
   }
   return result;
-}
-
-/**
- * 统计笔记中的 base64 图片数量（用于决定是否需要优化）
- */
-export function countBase64Images(content: string): number {
-  return (content.match(BASE64_IMG_REGEX) ?? []).length;
 }

@@ -17,7 +17,7 @@
  * 账号锁定：连续 6 次 authKey 错误 → 锁定 15 分钟（与 IP 限流互补）。
  */
 
-import { Router, type Request, type Response, type NextFunction } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { getDb } from '../db.js';
@@ -46,21 +46,12 @@ import {
 } from '../auth/lockout.js';
 import { ipHash } from '../auth/ip-hash.js';
 import type { AuthUser } from '../middleware/auth.js';
+import { asyncHandler } from './async-handler.js';
 
 export const authRouter = Router();
 
 /** 设备默认名称（重复使用的字符串提取为常量，避免默认值漂移） */
 const DEFAULT_DEVICE_NAME = '新设备';
-
-/**
- * 包装 async 路由处理器，让 rejected promise 走 Express 错误处理中间件
- * （app.ts 末尾的兜底 500 处理器），而非变成 unhandledRejection 打死进程。
- * Express 4 原生不捕获 async handler 的 rejection。
- */
-const asyncHandler =
-  (fn: (req: Request, res: Response) => Promise<void>) =>
-  (req: Request, res: Response, next: NextFunction) =>
-    Promise.resolve(fn(req, res)).catch(next);
 
 // ========== 校验片段 ==========
 

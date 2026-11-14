@@ -13,6 +13,7 @@ import React from 'react';
 import { View, Text, Image } from '@tarojs/components';
 import Taro from '@tarojs/taro';
 import { Icon } from '../components/Icon';
+import { t } from './i18n';
 
 /** 判断链接协议是否安全（仅放行 http/https/相对路径） */
 function isSafeUrl(url: string): boolean {
@@ -22,7 +23,7 @@ function isSafeUrl(url: string): boolean {
 
 function copyLink(url: string) {
   void Taro.setClipboardData({ data: url }).then(() => {
-    Taro.showToast({ title: '链接已复制', icon: 'none' });
+    Taro.showToast({ title: t('common.link_copied'), icon: 'none' });
   });
 }
 
@@ -107,7 +108,7 @@ function renderInline(
         } else {
           nodes.push(
             <Text key={key} className="md-em">
-              {`[${imgMatch[1] || '图片'}](仅存于创建设备,此端不可见)`}
+              {`[${imgMatch[1] || t('common.image')}](${t('common.image_unavailable')})`}
             </Text>
           );
         }

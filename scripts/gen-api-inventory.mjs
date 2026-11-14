@@ -68,13 +68,37 @@ export function parsePublic(read) {
 /** 一个路由文件里的 (方法, 路径)。 */
 export function parseRoutes(read, file) {
   const out = [];
-  const re = /(\w*[Rr]outer|router)\.(get|post|patch|put|delete)\('([^']+)'/;
-  read(file)
-    .split(/\r?\n/)
-    .forEach((l, i) => {
-      const m = re.exec(l);
-      if (m) out.push({ method: m[2].toUpperCase(), path: m[3], line: i + 1 });
-    });
+  // 必须同时认两种写法，否则清单会静默少一截：
+  //   router.get('/x', h);              （单行）
+  //   router.get(                      （Prettier 对长 handler 会折行成这样）
+  //     '/x',
+  //     h);
+  // 折行写法此前完全解析不到——`POST /auth/unlock`、`/auth/recover`、
+  // `/auth/rewrap`、`/auth/setup` 与唯一的公开端点 `POST /share/public/:token`
+  // 都因此从 docs/api.md 里漏掉了（api:check 却报「一致」，因为文档本身也漏）。
+  const sameLine = /(\w*[Rr]outer|router)\.(get|post|patch|put|delete)\('([^']+)'/;
+  const openLine = /(\w*[Rr]outer|router)\.(get|post|patch|put|delete)\(\s*$/;
+  const pathLine = /^\s*'([^']+)'/;
+  const lines = read(file).split(/\r?\n/);
+  let pending = null;
+  lines.forEach((l, i) => {
+    if (pending) {
+      if (/^\s*\/\//.test(l)) return; // 折行后夹注释：继续等真正的路径行
+      const p = pathLine.exec(l);
+      if (p) {
+        out.push({ method: pending.method, path: p[1], line: i + 1, router: pending.router });
+        pending = null;
+      }
+      return;
+    }
+    const m = sameLine.exec(l);
+    if (m) {
+      out.push({ method: m[2].toUpperCase(), path: m[3], line: i + 1, router: m[1] });
+      return;
+    }
+    const o = openLine.exec(l);
+    if (o) pending = { router: o[1], method: o[2].toUpperCase() };
+  });
   return out;
 }
 
@@ -94,6 +118,11 @@ export function buildInventory(read) {
     }
     const afterAuth = authAt >= 0 && mount.at > authAt;
     for (const r of parseRoutes(read, file)) {
+      // 一个文件里可能有多个 Router（shares.ts 的 sharesRouter +
+      // publicSharesRouter、diagnostics.ts 的 ingest + view）。此前不区分归属，
+      // 把整文件的路由按「挂载次数」重复发射，于是同一行在表里出现两次、
+      // 且「所属路由」列是错的。只认属于本挂载符号的路由。
+      if (r.router !== mount.symbol) continue;
       const rel = r.path.startsWith('/') ? r.path : '/' + r.path;
       const full = '/api/v1' + rel;
       const isPublicPath = pub.exact.has(rel) || [...pub.prefix].some((p) => rel.startsWith(p));

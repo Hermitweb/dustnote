@@ -94,8 +94,26 @@ export function apiErrorCode(err: unknown): string | null {
 /** 未命中任何语义桶时的兜底 key（各端词典需提供） */
 export const ERROR_GENERIC_KEY = 'errors.generic';
 
+/**
+ * 老服务端两步验证的错误文案片段（**协议兼容常量，不是界面文案**）。
+ *
+ * 现行服务端回 `totp_required` 错误码（见上方 CODE_BUCKET_PAIRS），客户端按码判定；
+ * 但历史版本只回中文 message，没有码。保留一次文案匹配，以免老服务器上
+ * 永远不弹验证码输入。展示一律走 `errors.totp_required`，这里只用于识别。
+ */
+export const LEGACY_TOTP_MESSAGE = '两步验证码';
+
 /** 网络层错误（fetch 失败 / 客户端超时 abort）的归桶 key（各端词典需提供） */
 export const ERROR_NETWORK_KEY = 'errors.server_unreachable';
+
+/**
+ * 本地离线队列容量到顶（无服务端码的客户端错误）的归桶 key。
+ *
+ * client-core 的 OfflineQueueFullError 属于 @dustnote/client-core，shared
+ * 反向依赖它会造成循环；这里用鸭子类型按 name 识别（与 isClientNetworkError
+ * 同款做法），三端共用一条文案口径。
+ */
+export const ERROR_QUEUE_FULL_KEY = 'errors.queue_full';
 
 // 各运行时网络层错误的原始英文文案（小写后全匹配）。这些 message 若原样透传，
 // 用户会在中文界面看到「signal is aborted without reason」之类的技术黑话
@@ -121,6 +139,12 @@ export function isClientNetworkError(err: unknown): boolean {
   // 微信小程序：errMsg 形如 request:fail timeout / request:fail 等
   if (raw.startsWith('request:fail')) return true;
   return NETWORK_RAW_MESSAGES.has(raw);
+}
+
+/** 是否为本地离线队列容量错误（client-core OfflineQueueFullError 的鸭子类型判定） */
+export function isOfflineQueueFullError(err: unknown): boolean {
+  const e = err as { name?: unknown } | null | undefined;
+  return e?.name === 'OfflineQueueFullError';
 }
 
 /**
@@ -167,6 +191,8 @@ export function errorReason(
   const raw = extractMessage(err);
   const code = apiErrorCode(err);
   if (!code) {
+    // 本地队列满：优先给出可行动的文案,而不是落到「通用错误」或英文技术原文
+    if (isOfflineQueueFullError(err)) return translate(ERROR_QUEUE_FULL_KEY);
     // 网络层错误（超时 abort / fetch 失败）没有服务端码，raw 是英文技术原文，
     // 原样展示等于把 "signal is aborted without reason" 抛给用户——归入
     // server_unreachable 桶（raw 文案在中文界面反而丢信息，不进 defaultValue）。

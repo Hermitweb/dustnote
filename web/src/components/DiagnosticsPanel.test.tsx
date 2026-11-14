@@ -2,9 +2,8 @@
  * DiagnosticsPanel 测试
  *
  * 覆盖：
- * - 初次渲染触发 storageUsage + lastBackup 查询
+ * - 初次渲染触发 storageUsage 查询
  * - 存储用量展示 + warning 配色
- * - 上次备份时间展示
  * - 导出诊断按钮
  * - 清理缓存成功 / 失败
  * - 桌面端 grace-unlock 选择器（非桌面端不下滑）
@@ -13,7 +12,6 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, fireEvent, cleanup, waitFor } from '../test/render';
 
 const mockGetStorageUsage = vi.fn();
-const mockGetLastBackupTime = vi.fn();
 const mockCleanupCache = vi.fn();
 const mockExportDiagnostics = vi.fn();
 const mockGetGraceUnlockMin = vi.fn();
@@ -37,10 +35,6 @@ vi.mock('../lib/diagnostics', () => ({
   exportDiagnostics: () => mockExportDiagnostics(),
 }));
 
-vi.mock('../lib/auto-backup', () => ({
-  getLastBackupTime: () => mockGetLastBackupTime(),
-}));
-
 vi.mock('../lib/grace-unlock', () => ({
   getGraceUnlockMin: () => mockGetGraceUnlockMin(),
   setGraceUnlockMin: (m: number) => mockSetGraceUnlockMin(m),
@@ -55,7 +49,6 @@ import { DiagnosticsPanel } from './DiagnosticsPanel';
 describe('DiagnosticsPanel', () => {
   beforeEach(() => {
     mockGetStorageUsage.mockResolvedValue({ usage: 100, quota: 1000, usagePercent: 10 });
-    mockGetLastBackupTime.mockResolvedValue(null);
     mockCleanupCache.mockResolvedValue(undefined);
     mockExportDiagnostics.mockResolvedValue(undefined);
     mockGetGraceUnlockMin.mockReturnValue(0);
@@ -66,11 +59,10 @@ describe('DiagnosticsPanel', () => {
     vi.clearAllMocks();
   });
 
-  it('初次渲染触发 storage + backup 查询', async () => {
+  it('初次渲染触发 storage 查询', async () => {
     render(<DiagnosticsPanel />);
     await waitFor(() => {
       expect(mockGetStorageUsage).toHaveBeenCalled();
-      expect(mockGetLastBackupTime).toHaveBeenCalled();
     });
   });
 
@@ -89,23 +81,6 @@ describe('DiagnosticsPanel', () => {
     await waitFor(() => {
       expect(container.textContent).toContain('90%');
       expect(container.querySelector('.text-warning')).not.toBeNull();
-    });
-  });
-
-  it('展示上次备份时间（无则显示 "never"）', async () => {
-    const { container } = render(<DiagnosticsPanel />);
-    await waitFor(() => {
-      expect(container.textContent).toContain('settings.auto_backup_never');
-    });
-  });
-
-  it('有备份时间时展示相对时间', async () => {
-    const now = Date.now();
-    mockGetLastBackupTime.mockResolvedValue(new Date(now - 5 * 60000).toISOString());
-    const { container } = render(<DiagnosticsPanel />);
-    await waitFor(() => {
-      // i18n 直接用真实例（不走 react-i18next mock），翻译为 "5 分钟前"
-      expect(container.textContent).toContain('5 分钟前');
     });
   });
 

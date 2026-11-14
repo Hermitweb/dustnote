@@ -34,9 +34,10 @@ import { useModeStore } from '../../lib/mode-store';
 import { t, useLanguage } from '../../lib/i18n';
 import { errorText } from '../../lib/error-text';
 import Markdown from '../../lib/markdown';
-import { filterSlashCommands, resolveSlashCommand } from '../../lib/slash-commands';
+import { filterSlashCommands, resolveSlashCommand, slashLabel } from '../../lib/slash-commands';
 import { enqueueOffline, flushOfflineQueue, isNetworkError } from '../../lib/offline-queue';
 import { toMergeable, type ConflictContext, type NoteMetadata } from '@dustnote/client-core';
+import { showEditableModal } from '../../lib/taro-extras';
 import { Icon } from '../../components/Icon';
 
 interface Folder {
@@ -215,15 +216,9 @@ ${text}`
   /** 编辑标签:showModal editable 输入,逗号/空格分隔 */
   const onEditTags = () => {
     if (!noteRef.current) return;
-    (
-      Taro.showModal as unknown as (o: Record<string, unknown>) => Promise<{
-        confirm: boolean;
-        content?: string;
-      }>
-    )({
+    showEditableModal({
       title: t('editor.edit_tags'),
       content: tags.join(','),
-      editable: true,
       placeholderText: t('editor.tags_placeholder'),
     }).then((r) => {
       if (!r.confirm) return;
@@ -299,18 +294,11 @@ ${text}`
   };
 
   const doSaveAsTemplate = async () => {
-    const r = (
-      Taro.showModal as unknown as (o: Record<string, unknown>) => Promise<{
-        confirm: boolean;
-        content?: string;
-      }>
-    )({
+    const modal = await showEditableModal({
       title: t('editor.save_as_template'),
       content: title.slice(0, 60),
-      editable: true,
       placeholderText: t('editor.tpl_name_placeholder'),
     });
-    const modal = await r;
     if (!modal.confirm) return;
     const name = (modal.content ?? '').trim() || title.slice(0, 60) || t('common.unnamed_note');
     if (!masterKey) return;
@@ -444,8 +432,9 @@ ${text}`
           );
           setSaveStatus('saved');
           notifyDataChanged();
-        } catch {
-          Taro.showToast({ title: t('editor.save_failed'), icon: 'none', duration: 3000 });
+        } catch (saveErr) {
+          // 入队失败（含队列已满）走 errorText,给出可行动文案而不是笼统「保存失败」
+          Taro.showToast({ title: errorText(saveErr), icon: 'none', duration: 3000 });
           setSaveStatus('error');
         }
       } else {
@@ -931,7 +920,7 @@ ${text}`
                       }}
                     >
                       <Icon className="slash-icon" name={cmd.icon} size={18} />
-                      <Text className="slash-label">{cmd.label}</Text>
+                      <Text className="slash-label">{slashLabel(cmd)}</Text>
                     </View>
                   ))}
                 </View>

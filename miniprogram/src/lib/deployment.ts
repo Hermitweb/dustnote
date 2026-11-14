@@ -5,7 +5,12 @@
  * 登记的规范地址（GET /config/server-endpoint,首次激活的设备 POST 登记的），
  * 拉到就直接以联机模式落库进解锁/初始化流程——新机免「选模式 + 输地址」；
  * 引导地址不可达 → 展示地址失效提示（手动输入或去设置改），下次启动重试。
- * 开发构建保持空串即可走完整的选择流程。
+ *
+ * 取值来自构建期注入（config/index.ts 的 env.DUSTNOTE_DEPLOY_URL，Taro 经
+ * DefinePlugin 替换成字面量），自托管发布这样构建，**不需要改源码**：
+ *   DUSTNOTE_DEPLOY_URL=https://your-server.example.com pnpm build:miniprogram
+ * 未注入时回落到下面的官方实例地址——官方发布包行为不变；本地开发构建若显式
+ * 清空该变量，可用「选择页手动填地址」的完整流程调试。
  *
  * 只自动应用一次（APPLIED_KEY 标记）：用户之后从设置页「切换模式」回到
  * 选择页时仍可自由选单机，不会被每次启动强拉回联机。用户手动完成选择
@@ -21,7 +26,8 @@ import { ApiClient } from '@dustnote/shared';
 import { taroFetch } from './taro-fetch';
 import { APP_VERSION } from '../state/auth';
 
-export const DEPLOY_DEFAULT_SERVER_URL = 'https://napi.iniess.cn';
+export const DEPLOY_DEFAULT_SERVER_URL =
+  process.env.DUSTNOTE_DEPLOY_URL || 'https://napi.iniess.cn';
 
 const APPLIED_KEY = 'dustnote_deploy_default_applied';
 

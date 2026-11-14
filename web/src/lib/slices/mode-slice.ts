@@ -8,6 +8,7 @@ import type { StoreState } from '../store';
 import { useModeStore } from '../mode-store';
 import { createRepository } from '../repository';
 import { clearGraceUnlock } from '../grace-unlock';
+import i18n from '../i18n';
 
 export interface ModeSlice {
   mode: AppMode;
@@ -58,7 +59,7 @@ export const createModeSlice: StateCreator<StoreState, [], [], ModeSlice> = (set
   async switchMode(target: AppMode, serverUrl: string | null = null): Promise<void> {
     const { masterKey, localAuthBlob } = get();
     if (!get().repository) {
-      throw new Error('应用尚未初始化完成，请稍后重试');
+      throw new Error(i18n.t('mode_select.not_ready'));
     }
     if (!masterKey) {
       // 未解锁：无法导出/迁移数据。仅当源侧没有可迁移数据时允许直接切换
@@ -66,7 +67,7 @@ export const createModeSlice: StateCreator<StoreState, [], [], ModeSlice> = (set
       const hasMigratableData =
         useModeStore.getState().mode === 'standalone' ? !!localAuthBlob : !!get().accessToken;
       if (hasMigratableData) {
-        throw new Error('存在本地数据，请先解锁后再切换模式');
+        throw new Error(i18n.t('mode_select.local_data_exists'));
       }
       // 无数据 fresh switch：直接切模式并重建鉴权流（authState 交回 checkStatus 探测）
       clearGraceUnlock();

@@ -20,7 +20,9 @@ const TemplateSchema = z.object({
   name: z.string().min(1).max(64),
   description: z.string().max(200).default(''),
   category: z
-    .enum(['blank', 'journal', 'meeting', 'todo', 'reading', 'project', 'custom'])
+    // 必须与 shared/src/types.ts 的 TemplateCategory 保持一致：漏项会让客户端
+    // 创建 bookmark 分类模板时被 400 打回（契约漂移）。
+    .enum(['blank', 'journal', 'meeting', 'todo', 'reading', 'project', 'bookmark', 'custom'])
     .default('custom'),
   icon: z.string().max(16).default('📄'),
   /** 自定义模板为 ciphertext JSON；预设模板为明文（但预设模板不可由客户端创建） */

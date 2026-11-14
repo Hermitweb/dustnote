@@ -17,26 +17,11 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from './Icon';
 import { useStore } from '../lib/store';
-import { isTauri } from '../lib/platform';
 import { getConfig } from '../lib/config';
 import { useModeStore } from '../lib/mode-store';
+import { openExternalUrl } from '../lib/open-url';
 
 const REPO_URL = 'https://github.com/Hermitweb/dustnote';
-
-/** 打开外部 URL：Tauri 下走 opener 插件，Web 下走 window.open（AboutDialog 同款） */
-async function openExternalUrl(url: string): Promise<void> {
-  const openUrlFn = (window as unknown as { __dustnoteOpenUrl?: (url: string) => Promise<void> })
-    .__dustnoteOpenUrl;
-  if (isTauri() && openUrlFn) {
-    try {
-      await openUrlFn(url);
-      return;
-    } catch {
-      // opener 插件失败时回退到 window.open
-    }
-  }
-  window.open(url, '_blank', 'noopener,noreferrer');
-}
 
 /** 服务端版本：/health 匿名可达且带 version 字段（不含业务规模，审计 SEC-014）。
  *  与设置面板 serverUrl 口径一致（mode-store；Tauri 桌面端必须用绝对地址）。

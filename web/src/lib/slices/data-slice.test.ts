@@ -360,14 +360,15 @@ describe('saveAsTemplate / deleteTemplate', () => {
     const { actions } = makeTemplateStore({ masterKey: null });
     await expect(
       actions.saveAsTemplate('mytpl', { title: 't', content: 'c', tags: [] })
-    ).rejects.toThrow(/未解锁/);
+      // i18n 是桩（t 返回 key），断言只关心 key 名
+    ).rejects.toThrow(/common\.not_unlocked/);
   });
 
   it('saveAsTemplate：standalone 模式 → 抛 "仅联机模式"', async () => {
     const { actions } = makeTemplateStore({ mode: 'standalone' });
     await expect(
       actions.saveAsTemplate('mytpl', { title: 't', content: 'c', tags: [] })
-    ).rejects.toThrow(/联机/);
+    ).rejects.toThrow(/templates\.online_only/);
   });
 
   it('saveAsTemplate：online 模式 → POST + state 追加新模板', async () => {
@@ -396,7 +397,9 @@ describe('saveAsTemplate / deleteTemplate', () => {
         } as never,
       ],
     });
-    await expect(actions.deleteTemplate('tpl-preset')).rejects.toThrow(/不可删除/);
+    await expect(actions.deleteTemplate('tpl-preset')).rejects.toThrow(
+      /templates\.preset_no_delete/
+    );
   });
 
   it('deleteTemplate：非存在 id → 静默 no-op（不删）', async () => {

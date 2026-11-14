@@ -14,6 +14,7 @@
 
 import React from 'react';
 import { View, Text, Image, Linking, StyleSheet } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import type { ThemeColors } from '../theme';
 
 interface Span {
@@ -137,6 +138,7 @@ export function MarkdownView({
   onWikilink?: (title: string) => void;
 }) {
   const styles = makeStyles(colors);
+  const { t } = useTranslation();
   const blocks: React.ReactNode[] = [];
 
   const lines = content.split('\n');
@@ -201,7 +203,7 @@ export function MarkdownView({
     // \x21 = 字面量 !（转义写法同时避开安全扫描的 shell 历史展开启发式误报）
     const imgLine = /^\x21\[([^\]]*)\]\(([^)\s]+)\)$/.exec(trimmed);
     if (imgLine) {
-      const alt = imgLine[1] || '图片';
+      const alt = imgLine[1] || t('common.image');
       const ref = imgLine[2];
       // http(s) 外链与 data: URL（导入的备份/MD 常内联 base64）都能直接渲染；
       // 唯独 dustnote-img:// 这类本地引用无本体 → 占位
@@ -217,7 +219,9 @@ export function MarkdownView({
       } else {
         blocks.push(
           <View key={key++} style={styles.imagePlaceholder}>
-            <Text style={styles.imagePlaceholderText}>[{alt}]（仅存于创建设备，此端不可见）</Text>
+            <Text style={styles.imagePlaceholderText}>
+              {`[${alt}](${t('common.image_unavailable')})`}
+            </Text>
           </View>
         );
       }

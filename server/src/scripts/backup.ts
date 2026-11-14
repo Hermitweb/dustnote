@@ -20,7 +20,6 @@
 import { mkdir, readdir, stat, unlink, readFile, writeFile } from 'node:fs/promises';
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
 import { join } from 'node:path';
-import Database from 'better-sqlite3';
 import { config } from '../env.js';
 import { getDb } from '../db.js';
 import { logger } from '../logger.js';
@@ -96,7 +95,9 @@ export async function backupDatabase(): Promise<string> {
 
   // SQLite Online Backup：不锁库，可在线执行；**必须 await**——
   // 该 API 返回 Promise，不等待就 stat 会读到未写完的备份文件
-  const sourceDb = getDb() as unknown as InstanceType<typeof Database>;
+  // getDb() 返回的就是 better-sqlite3 的 Database 实例（db.ts 的 DatabaseType），
+  // 与 .backup() 所需的类型同源，无需强转
+  const sourceDb = getDb();
   await sourceDb.backup(backupPath);
   const stats = await stat(backupPath);
 

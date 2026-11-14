@@ -18,6 +18,8 @@ import { useStore } from '../lib/store';
 import { isTauri } from '../lib/platform';
 import { errorText } from '../lib/error-text';
 import { restoreNoteImages } from '../lib/image-store';
+import { detectBackup, restoreWebBackup, type DetectedBackup } from '../lib/backup-format';
+import { getWindowBridge } from '@dustnote/shared';
 import {
   parseNoteFile,
   exportAsMarkdown,
@@ -43,11 +45,7 @@ type Mode = 'main' | 'importing' | 'exporting';
  * - undefined — Web 下已触发浏览器下载
  */
 async function saveBlob(blob: Blob, filename: string): Promise<string | null | undefined> {
-  const saveFn = (
-    window as unknown as {
-      __dustnoteSaveFile?: (filename: string, content: Uint8Array) => Promise<string | null>;
-    }
-  ).__dustnoteSaveFile;
+  const saveFn = getWindowBridge().__dustnoteSaveFile;
 
   if (isTauri() && saveFn) {
     const arrayBuffer = await blob.arrayBuffer();
@@ -78,6 +76,57 @@ export function ImportExportDialog({ onClose }: { onClose: () => void }) {
   >([]);
   const [conflictStrategy, setConflictStrategy] = useState<'merge' | 'overwrite' | 'skip'>('merge');
 
+  /**
+   * 从备份 JSON 恢复（覆盖式）。
+   *
+   * 三种形状都认（见 lib/backup-format.ts）：web 自有明文备份、DataRepository
+   * 契约（mobile/小程序导出）、服务端 /export/backup。密文两种走 repo.importBackup，
+   * 与安卓/小程序同一条路径；web 明文备份按文件夹层级重建。
+   */
+  const restoreBackup = async (backup: DetectedBackup): Promise<void> => {
+    const count = backup.payload.notes.length;
+    if (!window.confirm(t('import_export.backup_confirm', { count }))) return;
+    setMode('importing');
+    setError(null);
+    setStatus(t('import_export.backup_restoring'));
+    try {
+      const state = useStore.getState();
+      const repo = state.repository;
+      if (!repo) {
+        setError(
+          t('import_export.backup_restore_fail', { reason: t('import_export.not_unlocked') })
+        );
+        setMode('main');
+        return;
+      }
+      if (backup.kind === 'web') {
+        await restoreWebBackup(backup.payload, {
+          clearBusinessData: () => repo.clearBusinessData(),
+          createFolder: (name, opts) => state.createFolder(name, opts),
+          createNote: (folderId) => state.createNote(folderId),
+          updateNote: (id, patch) => state.updateNote(id, patch),
+        });
+      } else {
+        await repo.clearBusinessData();
+        await repo.importBackup(backup.payload);
+      }
+      // 数据已被整体替换：in-memory 快照（notesPlain/notes）已陈旧，靠重载回到一致态
+      window.location.reload();
+    } catch (err) {
+      setError(t('import_export.backup_restore_fail', { reason: errorText(err) }));
+      setMode('main');
+    }
+  };
+
+  /** 读 .json 并判断是否为可识别的备份；读不出/不是备份都返回 null */
+  const readBackup = async (file: File): Promise<DetectedBackup | null> => {
+    try {
+      return detectBackup(JSON.parse(await file.text()) as unknown);
+    } catch {
+      return null;
+    }
+  };
+
   // 解析文件并加入预览列表（不立即导入）
   const prepareImport = async (files: FileList | File[]) => {
     setError(null);
@@ -89,6 +138,14 @@ export function ImportExportDialog({ onClose }: { onClose: () => void }) {
       if (f.size > 50 * 1024 * 1024) {
         setError(t('import_export.file_too_large', { name: f.name }));
         continue;
+      }
+      // 备份 JSON 走整体恢复，不进逐篇预览（预览是「挑着导入」的语义，备份是覆盖式的）
+      if (f.name.toLowerCase().endsWith('.json')) {
+        const backup = await readBackup(f);
+        if (backup) {
+          await restoreBackup(backup);
+          return;
+        }
       }
       try {
         if (detectFormat(f.name) === 'unknown') {
@@ -265,7 +322,8 @@ export function ImportExportDialog({ onClose }: { onClose: () => void }) {
     try {
       const state = useStore.getState();
       // P0-3 止血③：全量备份=用户唯一的"带走全部数据"通道（auto-backup 已废弃），
-      // 逐条还原图片引用，让备份 JSON 自带图片本体、可在另一设备完整恢复
+      // 逐条还原图片引用，让备份 JSON 自带图片本体、可在另一设备完整恢复。
+      // folderId 必须一起带走，否则恢复时笔记全部落到「未分类」。
       const entries = Array.from(state.notesPlain.entries()).filter(
         ([id]) => !state.notes.get(id)?.deletedAt
       );
@@ -277,6 +335,7 @@ export function ImportExportDialog({ onClose }: { onClose: () => void }) {
         tags: pt.tags,
         isPinned: state.notes.get(id)?.isPinned ?? false,
         isFavorite: state.notes.get(id)?.isFavorite ?? false,
+        folderId: state.notes.get(id)?.folderId ?? null,
       }));
       const payload = {
         format: 'dustnote-backup.v1',
@@ -380,7 +439,7 @@ export function ImportExportDialog({ onClose }: { onClose: () => void }) {
           <input
             ref={fileInput}
             type="file"
-            accept=".txt,.md,.markdown,.docx"
+            accept=".txt,.md,.markdown,.docx,.json"
             multiple
             className="hidden"
             onChange={(e) => {

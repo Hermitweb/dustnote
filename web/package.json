@@ -28,7 +28,6 @@
     "@dustnote/client-core": "workspace:*",
     "@dustnote/shared": "workspace:*",
     "@sentry/react": "^10.68.0",
-    "@simplewebauthn/browser": "^13.3.0",
     "@tiptap/extension-code-block-lowlight": "^3.30.5",
     "@tiptap/extension-highlight": "^3.30.5",
     "@tiptap/extension-image": "^3.30.5",

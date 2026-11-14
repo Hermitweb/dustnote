@@ -187,7 +187,8 @@ describe('data-slice CRUD 主体路径', () => {
   describe('createNote', () => {
     it('masterKey 缺失 → 抛 "未解锁"', async () => {
       const { actions } = makeStore({ masterKey: null });
-      await expect(actions.createNote()).rejects.toThrow(/未解锁/);
+      // i18n 是桩（t 返回 key），断言只关心 key 名
+      await expect(actions.createNote()).rejects.toThrow(/common\.not_unlocked/);
     });
 
     it('standalone 模式：repository.createNote + 写 state + selectedNoteId=新 id', async () => {
@@ -216,7 +217,7 @@ describe('data-slice CRUD 主体路径', () => {
       await actions.createNote(null);
       expect(apiPost).toHaveBeenCalledWith('/notes', expect.objectContaining({ id: 'uuid-mock' }));
       expect(state.notes.get('srv-id')?.version).toBe(3);
-      expect(state.notesPlain.get('srv-id')?.title).toBe('新笔记');
+      expect(state.notesPlain.get('srv-id')?.title).toBe('editor.new_note_default');
       expect(state.selectedNoteId).toBe('srv-id');
     });
 
@@ -248,7 +249,9 @@ describe('data-slice CRUD 主体路径', () => {
         masterKey: null,
         notes: new Map([['n1', noteRow('n1')]]),
       });
-      await expect(actions.updateNote('n1', { title: 'x' })).rejects.toThrow(/未解锁/);
+      await expect(actions.updateNote('n1', { title: 'x' })).rejects.toThrow(
+        /common\.not_unlocked/
+      );
       expect(apiPatch).not.toHaveBeenCalled();
     });
 

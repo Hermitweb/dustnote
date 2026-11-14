@@ -361,13 +361,17 @@ export const migrations: Migration[] = [
         CREATE INDEX idx_templates_preset ON templates(is_preset, sort_order);
 
         -- 预设模板种子数据（user_id = NULL, is_preset = 1, content = 明文 Markdown）
+        -- 口径必须与 shared/src/templates.ts 的 PRESET_TEMPLATES 完全一致：
+        -- 条数、icon（图标名而非 emoji，IconOrText 只把 emoji 当文本渲染）、
+        -- 正文逐字节对齐。否则同一预设在不同端呈现不同样子。
         INSERT INTO templates (id, user_id, name, description, category, icon, content, is_preset, sort_order) VALUES
-          ('tpl-blank',       NULL, '空白笔记', '从零开始',                        'blank',   '📄', '', 1, 1),
-          ('tpl-journal',     NULL, '每日日记', '记录今天的所思所感',              'journal', '📔', '# {{date}} 日记\n\n## 今日心情\n\n\n## 三件感恩的事\n1. \n2. \n3. \n\n## 自由书写\n\n', 1, 2),
-          ('tpl-meeting',     NULL, '会议记录', '结构化的会议纪要',                'meeting', '🗓️', '# 会议主题\n\n- **时间**：\n- **地点**：\n- **参会**：\n\n## 议题\n\n1. \n2. \n\n## 决议\n\n- \n\n## 待办（Owner / 截止）\n\n- [ ]  /  \n', 1, 3),
-          ('tpl-todo',        NULL, '待办清单', '可勾选的任务列表',                'todo',    '✅', '# 待办清单\n\n## 今天\n- [ ] \n- [ ] \n\n## 本周\n- [ ] \n- [ ] \n\n## 已完成\n- [x] \n', 1, 4),
-          ('tpl-reading',     NULL, '阅读笔记', '读书摘要与思考',                  'reading', '📚', '# 《书名》\n\n- **作者**：\n- **进度**：\n- **评分**：⭐⭐⭐⭐⭐\n\n## 摘要\n\n\n## 关键观点\n1. \n2. \n\n## 我的思考\n\n', 1, 5),
-          ('tpl-project',     NULL, '项目计划', '项目目标与里程碑',                'project', '🚀', '# 项目名称\n\n## 背景与目标\n\n\n## 范围\n- **包含**：\n- **不包含**：\n\n## 里程碑\n| 里程碑 | 截止日期 | 状态 |\n| ------ | -------- | ---- |\n|        |          |      |\n\n## 风险\n- \n', 1, 6);
+          ('tpl-blank',       NULL, '空白笔记', '从零开始',                        'blank',   'note', '', 1, 1),
+          ('tpl-journal',     NULL, '每日日记', '记录今天的所思所感',              'journal', 'notebook', '# {{date}} 日记\n\n## 今日心情\n\n\n## 三件感恩的事\n1. \n2. \n3. \n\n## 自由书写\n\n', 1, 2),
+          ('tpl-meeting',     NULL, '会议记录', '结构化的会议纪要',                'meeting', 'calendar', '# 会议主题\n\n- **时间**：\n- **地点**：\n- **参会**：\n\n## 议题\n\n1. \n2. \n\n## 决议\n\n- \n\n## 待办（Owner / 截止）\n\n- [ ]  /  \n', 1, 3),
+          ('tpl-todo',        NULL, '待办清单', '可勾选的任务列表',                'todo',    'check', '# 待办清单\n\n## 今天\n- [ ] \n- [ ] \n\n## 本周\n- [ ] \n- [ ] \n\n## 已完成\n- [x] \n', 1, 4),
+          ('tpl-reading',     NULL, '阅读笔记', '读书摘要与思考',                  'reading', 'archive', '# 《书名》\n\n- **作者**：\n- **进度**：\n- **评分**：⭐⭐⭐⭐⭐\n\n## 摘要\n\n\n## 关键观点\n1. \n2. \n\n## 我的思考\n\n', 1, 5),
+          ('tpl-project',     NULL, '项目计划', '项目目标与里程碑',                'project', 'rocket', '# 项目名称\n\n## 背景与目标\n\n\n## 范围\n- **包含**：\n- **不包含**：\n\n## 里程碑\n\n| 里程碑 | 截止日期 | 状态 |\n| ------ | -------- | ---- |\n|        |          |      |\n\n## 风险\n- \n', 1, 6),
+          ('tpl-bookmark',    NULL, '书签收藏', 'URL + 摘要，配合剪贴板一键粘贴',  'bookmark', 'link', '# {{title}}\n\n- **链接**：{{url}}\n- **收录**：{{date}}\n\n## 摘要\n\n\n## 为什么收藏\n\n', 1, 7);
 
         UPDATE meta SET value = '10' WHERE key = 'schema_version';
       `);
@@ -489,6 +493,8 @@ export const migrations: Migration[] = [
       db.prepare(`UPDATE meta SET value = '15' WHERE key = 'schema_version'`).run();
     },
   },
+  // 注：id 16 是刻意留空的跳号（历史热修分支占用后未合入），不是遗漏。
+  // 迁移按 id 顺序执行、以 _migrations 记录为准，id 无需连续，新增仍取「当前最大 id + 1」。
   {
     id: 17,
     name: 'list-query-indexes',
@@ -605,6 +611,20 @@ export const migrations: Migration[] = [
         `CREATE INDEX IF NOT EXISTS idx_diagnostics_created ON diagnostics(created_at)`
       ).run();
       db.prepare(`UPDATE meta SET value = '21' WHERE key = 'schema_version'`).run();
+    },
+  },
+  {
+    id: 22,
+    name: 'drop-webauthn-devices',
+    // 破坏性：DROP TABLE webauthn_devices。Passkey 只在 web 留了一个
+    // webauthn-client.ts 半成品（无入口、服务端无 /auth/webauthn/* 路由），
+    // 该表自建立起就没有写入方，属死结构。标记 destructive 以走备份门槛。
+    destructive: true,
+    up: (db) => {
+      db.exec(`
+        DROP TABLE IF EXISTS webauthn_devices;
+        UPDATE meta SET value = '22' WHERE key = 'schema_version';
+      `);
     },
   },
 ];

@@ -18,6 +18,7 @@
 import {
   IndexedDbQueueStorage,
   OfflineQueue,
+  OfflineQueueFullError,
   MAX_RETRIES,
   getRetryDelay,
   type HttpMethod,
@@ -27,6 +28,8 @@ import {
 
 // Re-export types for store.ts convenience
 export { MAX_RETRIES, getRetryDelay };
+// 入队超容量错误：调用方（runOrEnqueue）据此提示「本地待同步队列已满」
+export { OfflineQueueFullError };
 export type { HttpMethod, QueuedOp, ConflictContext };
 
 /**

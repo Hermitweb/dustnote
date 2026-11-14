@@ -4,7 +4,10 @@
  * 功能：
  * - 主题切换（浅色 / 暗色 / 跟随系统）—— 仅 H5 生效，weapp 持久化但不切换
  * - 清空缓存 —— 调用 Taro.clearStorageSync() 后跳转解锁页
- * - 导入导出 / 分享管理 / 修改密码 —— 占位提示「该功能即将上线」
+ * - 导入导出（JSON 备份 / Markdown / TXT / 粘贴）
+ * - 分享管理（跳转 share-mgr 页）
+ * - 修改密码（standalone 本地重包装，online 走 /auth/rewrap）
+ * - 两步验证、生物解锁、模式切换迁移
  */
 import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView } from '@tarojs/components';
@@ -19,7 +22,14 @@ import {
   parseEnvelope,
   encryptNote,
 } from '../../state/auth';
-import { noteAad, formatDateTimeStamp } from '@dustnote/shared';
+import {
+  noteAad,
+  formatDateTimeStamp,
+  detectBackup,
+  buildNoteTagLine,
+  splitNoteTagLine,
+  type BackupPayload,
+} from '@dustnote/shared';
 import { randomUuid } from '../../lib/uuid';
 import { confirmDangerColor } from '../../lib/confirm-color';
 import { useThemeStore, type Theme, type Material } from '../../state/theme';
@@ -39,24 +49,8 @@ import {
   promptBiometric,
   setBiometricEnabled,
 } from '../../lib/biometric';
+import { showEditableModal, checkMiniProgramUpdate } from '../../lib/taro-extras';
 import { Icon } from '../../components/Icon';
-
-/** 微信 showModal 的 editable 输入框运行时可用，但 Taro 类型定义未跟上 */
-interface EditableModalResult {
-  confirm: boolean;
-  content?: string;
-}
-const showEditableModal = (opts: {
-  title: string;
-  content?: string;
-  placeholderText?: string;
-  confirmText?: string;
-  confirmColor?: string;
-}): Promise<EditableModalResult> =>
-  (Taro.showModal as unknown as (o: Record<string, unknown>) => Promise<EditableModalResult>)({
-    ...opts,
-    editable: true,
-  });
 
 /** 服务端设备列表项（GET /devices 返回结构） */
 interface DeviceItem {
@@ -131,7 +125,9 @@ export default function Settings() {
   /** 语言切换：弹出选项（ActionSheet），选中后持久化并全局通知 */
   const onLanguageChange = async () => {
     try {
-      const res = await Taro.showActionSheet({ itemList: ['简体中文', 'English'] });
+      const res = await Taro.showActionSheet({
+        itemList: [t('settings.lang_zh'), t('settings.lang_en')],
+      });
       const next: Language = res.tapIndex === 1 ? 'en' : 'zh-CN';
       if (next !== lang) {
         setLanguage(next);
@@ -364,7 +360,7 @@ export default function Settings() {
     }
   };
 
-  /** 导出 Markdown：解密全库拼 md（与安卓端格式互认：# 标题 / > 标签： / --- 分隔） */
+  /** 导出 Markdown：解密全库拼 md（与安卓端格式互认：# 标题 / > #tags: / --- 分隔） */
   const onExportMarkdown = async () => {
     if (!masterKey) {
       Taro.showToast({ title: t('common.need_unlock'), icon: 'none' });
@@ -383,9 +379,7 @@ export default function Settings() {
         if (note.deletedAt) continue;
         const pt = await tryDecrypt(note.id, note.ciphertext);
         if (!pt) continue;
-        const tagsLine = pt.tags?.length
-          ? '\n\n> 标签：' + pt.tags.map((tg) => '#' + tg).join(' ')
-          : '';
+        const tagsLine = buildNoteTagLine(pt.tags ?? []);
         parts.push(
           '# ' +
             (pt.title || t('common.unnamed_note')) +
@@ -418,11 +412,25 @@ export default function Settings() {
     }
   };
 
+  /**
+   * 解析并校验备份 JSON：只接受密文契约形状（shared detectBackup 单一判定）。
+   * web 明文备份（无 ciphertext）会被拒绝——此前直接写库会导致解密全失败，
+   * 且写入前已清空业务数据，原始数据一并丢失。
+   */
+  const parseRepositoryBackup = (text: string): BackupPayload | null => {
+    try {
+      const detected = detectBackup(JSON.parse(text) as unknown);
+      return detected && detected.kind === 'repository' ? detected.payload : null;
+    } catch {
+      return null;
+    }
+  };
+
   /** JSON 备份导入（对齐安卓端：清空业务数据后恢复，完成回解锁页重新确认身份） */
-  const importBackupJson = async (data: { notes: unknown[] }) => {
+  const importBackupJson = async (payload: BackupPayload) => {
     const confirm = await Taro.showModal({
       title: t('settings.import_confirm_title'),
-      content: t('settings.import_backup_content', { count: data.notes.length }),
+      content: t('settings.import_backup_content', { count: payload.notes.length }),
       confirmText: t('common.confirm'),
       confirmColor: confirmDangerColor(),
     });
@@ -430,7 +438,7 @@ export default function Settings() {
     Taro.showLoading({ title: t('settings.importing') });
     try {
       await getRepo().clearBusinessData();
-      await getRepo().importBackup(data as never);
+      await getRepo().importBackup(payload);
       Taro.hideLoading();
       lock();
       const mode = useModeStore.getState().mode;
@@ -444,7 +452,7 @@ export default function Settings() {
     }
   };
 
-  /** Markdown/TXT 导入：按 --- 分隔拆篇（# 标题 / > 标签：，与导出格式互认） */
+  /** Markdown/TXT 导入：按 --- 分隔拆篇（# 标题 / > #tags:，与导出格式互认） */
   const importMarkdown = async (content: string) => {
     const sections = content
       .split(/\n---+\n/)
@@ -476,16 +484,7 @@ export default function Settings() {
         }
         while (start < lines.length && lines[start].trim() === '') start++;
         const body = lines.slice(start).join('\n').trim();
-        const tagMatch = body.match(/>\s*标签：(.+)/);
-        let tags: string[] = [];
-        let clean = body;
-        if (tagMatch) {
-          tags = tagMatch[1]
-            .split(/\s+/)
-            .map((x) => x.replace(/^#/, ''))
-            .filter(Boolean);
-          clean = body.replace(/>\s*标签：.+\n?/, '').trim();
-        }
+        const { tags, clean } = splitNoteTagLine(body);
         const noteId = randomUuid();
         const { json: cipherJson } = await encryptNote(
           mk,
@@ -521,12 +520,12 @@ export default function Settings() {
   const routeImportContent = async (text: string) => {
     const trimmed = text.trim();
     if (trimmed.startsWith('{') && trimmed.includes('"notes"')) {
-      const data = JSON.parse(trimmed) as { notes: unknown[] };
-      if (!Array.isArray(data.notes)) {
+      const payload = parseRepositoryBackup(trimmed);
+      if (!payload) {
         Taro.showToast({ title: t('settings.invalid_backup'), icon: 'none' });
         return;
       }
-      await importBackupJson(data);
+      await importBackupJson(payload);
     } else {
       await importMarkdown(text);
     }
@@ -587,12 +586,12 @@ export default function Settings() {
         placeholderText: '{ "notes": [...] }',
       });
       if (!res.confirm || !res.content) return;
-      const data = JSON.parse(res.content) as { notes: unknown[] };
-      if (!data || !Array.isArray(data.notes)) {
+      const payload = parseRepositoryBackup(res.content);
+      if (!payload) {
         Taro.showToast({ title: t('settings.invalid_backup'), icon: 'none' });
         return;
       }
-      await importBackupJson(data);
+      await importBackupJson(payload);
     } catch {
       Taro.showToast({ title: t('settings.parse_failed'), icon: 'none' });
     }
@@ -787,7 +786,9 @@ export default function Settings() {
             <View className="settings-row-label">
               <Text>{t('settings.language')}</Text>
             </View>
-            <Text className="settings-row-value">{lang === 'en' ? 'English' : '简体中文'} ›</Text>
+            <Text className="settings-row-value">
+              {lang === 'en' ? t('settings.lang_en') : t('settings.lang_zh')} ›
+            </Text>
           </View>
           <View className="settings-row">
             <View className="settings-row-label">
@@ -991,7 +992,7 @@ export default function Settings() {
                 Taro.showToast({ title: t('settings.update_failed'), icon: 'none' });
               });
               // Taro 类型未跟上的基础库方法:主动触发一次检查
-              (um as unknown as { checkUpdate?: () => void }).checkUpdate?.();
+              checkMiniProgramUpdate(um);
               Taro.showToast({ title: t('settings.update_checking'), icon: 'none' });
             }}
           >

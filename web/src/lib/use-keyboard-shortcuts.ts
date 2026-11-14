@@ -13,6 +13,7 @@ import { useStore } from './store';
 import { isTauri } from './platform';
 import type { AuthState } from './store';
 import { stepInSet } from './stage';
+import i18n from './i18n';
 
 /** 判断事件目标是否在输入框中 */
 function isInInput(target: EventTarget | null): boolean {
@@ -83,7 +84,7 @@ function buildShortcuts(authState: AuthState): ShortcutDef[] {
           if (!id) return;
           const note = st.notes.get(id);
           if (!note || note.deletedAt) return;
-          if (!window.confirm('确定将该笔记移入回收站?')) return;
+          if (!window.confirm(i18n.t('editor.trash_confirm'))) return;
           await st.deleteNote(id);
         })();
       },

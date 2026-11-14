@@ -14,14 +14,15 @@
  * 白底，且白字压在绿上只有 1.75:1。捕获逻辑仍是 class（getDerivedStateFromError
  * 必须是静态方法），但 UI 拆成函数组件，因此能用 useColors() 与 StatePlate。
  *
- * 文案仍硬编码中文：这层在 i18n Provider 之外（Provider 自己可能就是崩的那一层），
- * 与 web 的 main.tsx 崩溃兜底同一口径。
+ * 文案经 i18next 单例取词（不是 useTranslation：这层在 i18n Provider 之外，
+ * Provider 自己可能就是崩的那一层），与 web 的 main.tsx 崩溃兜底同一口径。
  */
 
 import React, { Component, type ReactNode } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, Alert, BackHandler } from 'react-native';
 import { StatePlate } from './StatePlate';
 import { useColors } from '../theme';
+import i18n from '../lib/i18n';
 
 interface Props {
   children: ReactNode;
@@ -117,8 +118,8 @@ function CrashScreen({
           size="card"
           illust="error"
           tone="danger"
-          title="DustNote 遇到了问题"
-          hint="应用已捕获未处理错误。您可以尝试重新加载，或退出后重新打开。"
+          title={i18n.t('error_boundary.title')}
+          hint={i18n.t('error_boundary.hint')}
           detail={
             error ? (
               <Text
@@ -126,14 +127,14 @@ function CrashScreen({
                 numberOfLines={4}
               >
                 {/* 生产包只展示通用文案，内部错误细节仅开发模式可见 */}
-                {__DEV__ ? error.message : '应用发生内部错误，请重新加载或重启。'}
+                {__DEV__ ? error.message : i18n.t('error_boundary.internal_error')}
               </Text>
             ) : null
           }
           actions={
             <>
-              <CrashBtn onPress={onReload} label="重新加载" primary />
-              <CrashBtn onPress={onExit} label="退出应用" />
+              <CrashBtn onPress={onReload} label={i18n.t('error_boundary.reload')} primary />
+              <CrashBtn onPress={onExit} label={i18n.t('error_boundary.exit')} />
             </>
           }
         />
@@ -168,8 +169,13 @@ function CrashScreen({
         ) : null}
 
         <View style={{ flexDirection: 'row', gap: 12, marginTop: 16 }}>
-          <CrashLink onPress={onToggleDetails} label={showDetails ? '收起详情' : '显示详情'} />
-          <CrashLink onPress={onCopyLog} label="输出日志" />
+          <CrashLink
+            onPress={onToggleDetails}
+            label={i18n.t(
+              showDetails ? 'error_boundary.hide_details' : 'error_boundary.show_details'
+            )}
+          />
+          <CrashLink onPress={onCopyLog} label={i18n.t('error_boundary.log_output')} />
         </View>
       </ScrollView>
     </View>
@@ -209,9 +215,11 @@ export class ErrorBoundary extends Component<Props, State> {
     // RN 无内置 Clipboard（@react-native-clipboard 未链接），输出到 console 供 adb logcat 读取
     // eslint-disable-next-line no-console
     console.error('[DustNote Error Log]', log);
-    Alert.alert('日志已输出', '错误日志已打印到控制台（adb logcat | grep DustNote 可查看）', [
-      { text: '确定' },
-    ]);
+    Alert.alert(
+      i18n.t('error_boundary.log_copied_title'),
+      i18n.t('error_boundary.log_copied_msg'),
+      [{ text: i18n.t('error_boundary.ok') }]
+    );
   };
 
   render(): ReactNode {

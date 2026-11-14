@@ -134,32 +134,49 @@ exportRouter.get('/export/backup', (req, res) => {
     .prepare(`SELECT id, name, color FROM tags WHERE user_id = ?`)
     .all(user.userId) as { id: string; name: string; color: string | null }[];
 
-  const payload = {
-    format: 'dustnote-backup.v1',
-    exportedAt: new Date().toISOString(),
-    user: { id: user.userId },
-    folders: folders.map((f) => ({ id: f.id, name: f.name, parentId: f.parent_id, icon: f.icon })),
-    tags: tags.map((t) => ({ id: t.id, name: t.name, color: t.color })),
-    notes: notes.map((n) => ({
-      id: n.id,
-      ciphertext: JSON.parse(n.ciphertext) as unknown,
-      keyVersion: n.key_version,
-      isPinned: !!n.is_pinned,
-      isFavorite: !!n.is_favorite,
-      deletedAt: n.deleted_at,
-      version: n.version,
-      clientUpdatedAt: n.client_updated_at,
-      serverUpdatedAt: n.server_updated_at,
-      folderId: n.folder_id,
-    })),
-  };
-
   res.setHeader('Content-Type', 'application/json');
   res.setHeader(
     'Content-Disposition',
     `attachment; filename="dustnote-backup-${new Date().toISOString().slice(0, 10)}.json"`
   );
-  res.send(JSON.stringify(payload, null, 2));
+  /**
+   * 直接拼 JSON，不再「逐条 JSON.parse → 中间对象数组 → JSON.stringify(..., null, 2)」：
+   * 大库（万级笔记）下中间对象与缩进副本会让内存峰值成倍放大。ciphertext 本身
+   * 就是客户端写库的 envelope JSON 文本，原样嵌入即可保持响应结构不变
+   * （parse + stringify 只是把它重新排了一遍，字段值完全等价）。
+   */
+  const parts: string[] = [
+    '{"format":"dustnote-backup.v1",',
+    `"exportedAt":${JSON.stringify(new Date().toISOString())},`,
+    `"user":{"id":${JSON.stringify(user.userId)}},`,
+    `"folders":${JSON.stringify(
+      folders.map((f) => ({ id: f.id, name: f.name, parentId: f.parent_id, icon: f.icon }))
+    )},`,
+    `"tags":${JSON.stringify(tags.map((t) => ({ id: t.id, name: t.name, color: t.color })))},`,
+    '"notes":[',
+  ];
+  let writtenNotes = 0;
+  for (let i = 0; i < notes.length; i++) {
+    const n = notes[i]!;
+    // ciphertext 必须是合法 JSON：否则整份备份会变成非法 JSON，这里显式校验并跳过
+    if (!isValidJson(n.ciphertext)) continue;
+    parts.push(
+      `${writtenNotes === 0 ? '' : ','}{"id":${JSON.stringify(n.id)},"ciphertext":${n.ciphertext},"keyVersion":${n.key_version},"isPinned":${!!n.is_pinned},"isFavorite":${!!n.is_favorite},"deletedAt":${JSON.stringify(n.deleted_at)},"version":${n.version},"clientUpdatedAt":${JSON.stringify(n.client_updated_at)},"serverUpdatedAt":${JSON.stringify(n.server_updated_at)},"folderId":${JSON.stringify(n.folder_id)}}`
+    );
+    writtenNotes += 1;
+  }
+  parts.push(']}');
+  res.send(parts.join(''));
 
   logger.info({ userId: user.userId, noteCount: notes.length }, '全量备份已导出');
 });
+
+/** ciphertext 是客户端写的 envelope JSON；嵌入响应前确认它不会破坏整体 JSON 结构 */
+function isValidJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}

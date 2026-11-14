@@ -11,6 +11,7 @@
  */
 import { useState, useRef, useEffect } from 'react';
 import { View, Text, ScrollView } from '@tarojs/components';
+import { t } from '../lib/i18n';
 
 export interface PickItem {
   key: string;
@@ -80,7 +81,7 @@ export function PickSheet(props: {
             onCancel 时渲染,所有调用方都只传 cancelText,按钮从未出现过。
             onCancel 为兼容保留:存在时先调它再 onClose（当前无调用方使用） */}
         <Text className="menu-item menu-item-cancel" onClick={() => dismiss()}>
-          {props.cancelText ?? '取消'}
+          {props.cancelText ?? t('common.cancel')}
         </Text>
       </View>
     </View>

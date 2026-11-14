@@ -150,9 +150,8 @@ export default function Trash() {
     });
     if (!r.confirm) return;
     try {
-      const result = (await getRepo().emptyTrash()) as unknown as
-        | { deleted: number; failed: number }
-        | undefined;
+      // DataRepository.emptyTrash 的返回类型本身就含该形状，无需强转
+      const result = await getRepo().emptyTrash();
       const deleted = result?.deleted ?? 0;
       const failed = result?.failed ?? 0;
       if (failed > 0) {

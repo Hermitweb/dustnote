@@ -20,15 +20,17 @@ import {
 const NL = String.fromCharCode(10);
 const BT = String.fromCharCode(96);
 
-test('code 文件：只认 process.env 与 getEnv 两种读法', () => {
+test('code 文件：只认 process.env / getEnv / getPositiveInt 三种读法', () => {
   const src = [
     'const a = process.env.JWT_SECRET;',
     'const b = process.env[' + "'METRICS_TOKEN'" + '];',
     'dbPath: getEnv(' + "'DB_PATH'" + ', ' + "'./x'" + '),',
     'k = getEnvOpt(' + "'COOKIE_SECURE'" + ');',
+    'n = getPositiveInt(' + "'BACKUP_INTERVAL_HOURS'" + ', 24),',
     'const tpl = ' + BT + 'n=${NEW_N} r=${NEW_R}' + BT + ';',
   ].join(NL);
   assert.deepEqual([...envNamesIn(src, 'code')].sort(), [
+    'BACKUP_INTERVAL_HOURS',
     'COOKIE_SECURE',
     'DB_PATH',
     'JWT_SECRET',

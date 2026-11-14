@@ -11,6 +11,8 @@
  * 安全：data URL 由本地 canvas 生成，不涉及外部网络；不读取 EXIF 之外的元数据
  */
 
+import i18n from './i18n';
+
 /** 压缩参数 */
 const MAX_EDGE = 1600;
 const JPEG_QUALITY = 0.82;
@@ -33,7 +35,7 @@ function loadImage(file: File): Promise<HTMLImageElement> {
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error('图片解析失败'));
+      reject(new Error(i18n.t('import_export.image_parse_failed')));
     };
     img.src = url;
   });
@@ -52,7 +54,7 @@ async function compressImage(img: HTMLImageElement, keepAlpha: boolean): Promise
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('canvas 不可用');
+  if (!ctx) throw new Error(i18n.t('import_export.canvas_unavailable'));
   ctx.drawImage(img, 0, 0, width, height);
 
   // 有透明通道时保留 PNG，否则用 JPEG 体积更小
@@ -68,7 +70,7 @@ async function compressImage(img: HTMLImageElement, keepAlpha: boolean): Promise
  */
 export async function fileToImageDataUrl(file: File): Promise<{ dataUrl: string; alt: string }> {
   if (!isImageFile(file)) {
-    throw new Error('非图片文件');
+    throw new Error(i18n.t('import_export.not_image'));
   }
   const img = await loadImage(file);
 

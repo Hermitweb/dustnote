@@ -14,6 +14,8 @@ export * from './repository.js';
 export * from './local-auth.js';
 // v2.1.0 模板系统
 export * from './templates.js';
+// 首次使用种子内容（文件夹名 / 引导笔记）
+export * from './default-content.js';
 // 跨端共用工具（内网地址判定等）——单一实现,避免各端语义漂移
 export * from './net-utils.js';
 // 服务端错误码 → i18n key 映射（客户端统一取词,不再硬匹配中文文案）
@@ -28,3 +30,9 @@ export * from './theme-engine.js';
 export * from './theme-seeds.js';
 // 模式切换迁移的策略层（账本/轮数门禁/清槽判定）——三端单一实现,可单测
 export * from './migration.js';
+// 备份形状识别与归一化（跨端互导）——web/mobile/小程序共用同一套判定
+export * from './backup-format.js';
+// 笔记 Markdown 互换格式（miniprogram ⇄ 安卓）——标记与解析单一实现，兼容历史文件
+export * from './note-format.js';
+// 桌面端注入 window 的原生能力契约（web 与桌面共用一份类型，见文件头说明）
+export * from './desktop-bridges.js';

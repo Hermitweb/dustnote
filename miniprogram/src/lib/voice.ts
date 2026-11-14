@@ -7,6 +7,7 @@
  */
 
 import Taro from '@tarojs/taro';
+import { t } from './i18n';
 
 export interface VoiceCallbacks {
   onPartial?: (text: string) => void;
@@ -33,7 +34,7 @@ function getManager(): WechatSIManager {
     }
   ).requirePlugin;
   if (typeof requirePlugin !== 'function') {
-    throw new Error('运行环境不支持语音插件');
+    throw new Error(t('voice.unsupported'));
   }
   manager = requirePlugin('WechatSI').getRecordRecognitionManager();
   return manager;
@@ -51,9 +52,9 @@ function bind(cbs: VoiceCallbacks): void {
       active?.onEnd?.();
     });
     m.onError((res) => {
-      const msg = res.msg ?? '语音识别失败';
+      const msg = res.msg ?? t('voice.failed');
       if (/auth|deny|permission/i.test(msg)) {
-        active?.onError?.('需要麦克风权限:点右上角 → 设置 → 打开麦克风');
+        active?.onError?.(t('voice.need_mic'));
         try {
           void Taro.openSetting();
         } catch {
@@ -78,7 +79,7 @@ export function startVoice(cbs: VoiceCallbacks): boolean {
     return true;
   } catch (e) {
     // error-text-scope: payload  // 本地抛错（环境不支持语音插件），中文原文即用户可见文案
-    cbs.onError?.(e instanceof Error ? e.message : '语音插件未就绪');
+    cbs.onError?.(e instanceof Error ? e.message : t('voice.not_ready'));
     return false;
   }
 }

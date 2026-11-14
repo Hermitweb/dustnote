@@ -42,7 +42,6 @@ import { withGlass } from './components/withGlass';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ConflictDialog } from './components/ConflictDialog';
 import { useIsDark, useColors } from './theme';
-import { checkUpdateOnce } from './lib/use-update-check';
 import { installGlobalErrorHandler, flushDiagnostics } from './lib/diagnostics';
 
 // ── 加密引擎接入（v2.5.21 起多次迭代）──────────────────────────────
@@ -239,24 +238,6 @@ function AppInner() {
     });
     return () => subscription.remove();
   }, [initFailed]);
-
-  // 启动后自动检查更新（联机模式，5s 延迟避免阻塞初始化）
-  useEffect(() => {
-    if (authState !== 'unlocked' || mode !== 'online') return;
-    const timer = setTimeout(() => {
-      void checkUpdateOnce()
-        .then((r) => {
-          if (r.status === 'force_update' || r.hasUpdate) {
-            // 有更新可用时，SettingsScreen 的 onCheckUpdate 会处理提示
-            // 这里仅静默检查，不弹窗打扰用户
-          }
-        })
-        .catch(() => {
-          /* 静默失败 */
-        });
-    }, 5000);
-    return () => clearTimeout(timer);
-  }, [authState, mode]);
 
   const bgColor = colors.bg;
   const cardColor = colors.card;

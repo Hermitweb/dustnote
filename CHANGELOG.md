@@ -2,6 +2,266 @@
 
 本项目所有显著变更记录于此。格式基于 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [Semantic Versioning](https://semver.org/)。
 
+## [Unreleased]
+
+### 修复
+
+- **视图层硬编码中文清零（R7-1）**：界面文案全部走词典 key，四端（web / desktop /
+  mobile / 小程序）视图层再无中文字面量。斜杠命令三端统一为
+  `{ id, labelKey, descKey, icon, insert }` + `slashLabel()` / `slashDescription()`，
+  表格模板改用 `{{c1..c3}}` 占位；主题名不再出现在代码里（统一
+  `t('settings.theme_<id>')`，web `THEMES` 与 mobile 主题表删掉 `name` 字段）；
+  「关于」的法律链接、语言选择器的原生语言名、生成的「小程序发布包配置」注释
+  一并进词典——最后一项此前在英文界面里也会输出中文，且它是**下载给用户的内容**。
+- **新增 UI 文案门禁（R7-2）**：`pnpm ui:text`（`scripts/check-ui-text.mjs`）用
+  TypeScript AST 扫描视图层（components / screens / pages / App / main /
+  ErrorBoundary）的字符串字面量、模板串文本段与 JSX 文本，注释、模块说明符、
+  对象键名、类型位置与 `console.*` 参数都不算文案。豁免只剩一类且逐条写理由：
+  小程序 Taro 原生外壳键 `navigationBarTitleText`（页面加载后立即被
+  `setNavigationBarTitle(t('app.name'))` 覆盖，静态配置读不到运行期语言）。
+  门禁自身带 `scripts/check-ui-text.test.mjs`（进 `pnpm test:monitoring`）。
+- **词典解析器被行注释带偏（R7-3）**：`scripts/check-i18n.mjs` 的字符扫描器只剥
+  块注释，词典里一行 `//` 说明就会读出一个空 key 并吃到下一个逗号，把后面的真实
+  key 全吞掉——表现为「web 词典中英不对称」的假报警（本次实测：仅 zh 多出
+  `admin.`、仅 en 多出 `admin.config_title`）。已在「等 key」位置跳过行注释；
+  字符串里的 `https://` 由字符串分支单独处理，不受影响。修后 web 759 键对称。
+- **托盘提示与更新通知一直显示 key 名（R7-4，死数据占位）**：`web/src/lib/i18n.ts`
+  的 `resources[lang]` 里，`tray` 与 `update` 被写在 `translation` **之外**，
+  i18next 把它们当成命名空间，于是 `t('tray.pending_sync')` /
+  `t('update.available_title')` 永远返回 key 名——桌面托盘 tooltip 与更新通知
+  界面上印着 `tray.pending_sync`。已移入 `translation`，并把
+  `available_title` / `available_body` 合并进既有的 `update` 命名空间（中英双份）。
+- **笔记互换格式标记进 shared（R7-5）**：`> 标签：` 是小程序与安卓互导的格式标记，
+  此前两端各写一份正则、且写死中文（英文界面导出的文件里也带中文）。新增
+  `shared/src/note-format.ts`：`NOTE_TAG_MARKER` / `buildNoteTagLine()` /
+  `splitNoteTagLine()` 单一实现，导出改用语言无关的 `> #tags:`，导入仍兼容
+  历史文件的 `> 标签：` 与 `> Tags:`（老备份不会突然读不出标签）。
+- **老服务端两步验证文案常量（R7-6）**：`msg.includes('两步验证码')` 散在三处视图
+  文件里（小程序两处、安卓一处）。它是**协议兼容常量**而非界面文案，收进
+  `shared/src/error-codes.ts` 的 `LEGACY_TOTP_MESSAGE`；展示仍走
+  `errors.totp_required`。
+- **测试断言改为断言 key（R7-7）**：web 6 个 slice 测试与桌面 `updater.test.ts`
+  里 `toThrow('中文')` 的断言，在测试桩 `t` 返回 key 之后全部失效（实测 11 条
+  红灯）。按仓库既有约定（桩只保证 key）改为断言 key，与
+  `mobile/src/lib/templates.test.ts` 同一口径。
+- **桌面崩溃兜底与更新错误文案（R7-8）**：`desktop/src/main.tsx` 的 Sentry
+  fallback 改吃 web 的 i18n 实例（与 store / App 同一份，不二次 init）；
+  `desktop/src/lib/updater.ts` 的 5 条中文错误信息改走新 `updater.*` 词典键。
+- **小程序生产部署不再需要改源码（R6-1）**：`miniprogram/src/lib/deployment.ts` 的
+  `DEPLOY_DEFAULT_SERVER_URL` 写死 `https://napi.iniess.cn`，自托管发布只能改源码；
+  而「部署管理 → 小程序指引」让人去改 `src/state/auth.ts` 的 `API_BASE`——该常量已随
+  模式选择页下线，照着改根本不生效（`git grep API_BASE` 全仓为零）。改为构建期注入：
+  `miniprogram/config/index.ts` 新增 `env.DUSTNOTE_DEPLOY_URL`（Taro 经 DefinePlugin
+  替换成 `process.env.DUSTNOTE_DEPLOY_URL`），构建命令
+  `DUSTNOTE_DEPLOY_URL=https://your-server.example.com pnpm build:miniprogram`；
+  未注入时回落官方地址，官方包行为不变。实测：设变量构建后产物含该地址，不设则仍含
+  `napi.iniess.cn`。「免配置包」生成器与小程序指引同步改为输出构建命令，文案不再提
+  「修改源码」。
+- **桌面端 Tauri 桥接死代码（R6-2）**：`desktop/src/lib/tauri.ts` 的 `getApiBase` /
+  `getPlatformHeaders` / `createApiClient` / `getDeviceId` / `invokeWithTimeout`
+  在桌面端复用 `@dustnote/web` 组件层之后已无生产调用点，只剩测试引用（全仓 grep
+  仅测试文件命中）。连同 `tauri.test.ts` 一并删除，`isTauri` 统一到
+  `lib/platform.ts`（原本两份同款实现，注释里写的「避免引入 ApiClient 依赖」理由
+  已随清理消失），4 个使用点改 import。桌面测试 29 → 21。
+- **服务端调度与保留策略改为可配（R6-3）**：自动备份间隔（24h）、回收站 / 失效分享 /
+  审计日志保留期（30 / 30 / 180 天）、定期清理间隔（1h）、诊断上报保留（30 天 /
+  最多 2000 行）此前都是源码常量，生产调参必须改代码。现全部走
+  `BACKUP_INTERVAL_HOURS` / `TRASH_RETENTION_DAYS` / `SHARE_RETENTION_DAYS` /
+  `AUDIT_RETENTION_DAYS` / `CLEANUP_INTERVAL_MINUTES` /
+  `DIAGNOSTICS_RETENTION_DAYS` / `DIAGNOSTICS_MAX_ROWS`，默认值即原硬编码值
+  （行为不变）。新增 `getPositiveInt` 读法：非法值启动即报错，不静默回落——
+  回落会让 `setInterval(NaN)` 退化成 0 间隔（备份风暴）。`.env.example` 与
+  `DEPLOY.md` 已登记，`env:check` 的读法识别同步扩展并补测试。
+- **移动端路由名强转（R5-1）**：`SettingsScreen` 4 处与 `StandaloneUnlockScreen`
+  1 处的 `navigation.navigate('X' as never)` 全是多余强转 —— `RootStackParamList`
+  本就声明了这些路由名。删掉后写错路由名会立刻被 tsc 拦住（实测：删后
+  `pnpm --filter @dustnote/mobile typecheck` 通过）。
+- **小程序 Taro 方法强转（R5-2）**：`Taro.showModal as unknown as`（3 处）与
+  `UpdateManager as unknown as { checkUpdate }`（1 处）散落在设置页 / 编辑页 /
+  首页。新增 `miniprogram/src/lib/taro-extras.ts`，把这类「基础库已提供、Taro
+  类型未跟上」的方法收敛成一份声明（`showEditableModal` /
+  `checkMiniProgramUpdate`），强转只剩这一处；同时删掉临时的
+  `show-editable-modal.ts`。
+- **回收站清空返回值强转（R5-3）**：小程序回收站页把
+  `await getRepo().emptyTrash()` 强转成 `{ deleted, failed } | undefined` ——
+  `DataRepository.emptyTrash` 的返回类型本身就含该形状，强转只是掩盖真实类型。
+- **备份脚本 getDb 强转（R5-4）**：`server/src/scripts/backup.ts` 把 `getDb()`
+  强转成 `InstanceType<typeof Database>` 才能调 `.backup()`；`getDb()` 的返回
+  类型（`db.ts` 的 `DatabaseType`）与 `.backup()` 所需同源。强转与随之无用的
+  `better-sqlite3` 默认 import 一并删除。
+- **请求头类型强转（R5-5）**：`shared/src/api.ts` 两处
+  `headers as unknown as HeadersInit` 是 `FetchFn` 入参类型宽于 `HeadersInit`
+  造成的双重逃逸，实际字段完全兼容，直接透传。
+- **小程序 crypto polyfill 的 any（R5-6）**：`getWx(): any` 与
+  `onSuccess(res: any)` 改成显式类型 `WxLike` / `WxRandomOptions` /
+  `WxRandomResult` / `WxCryptoManager`；`fallback` 由函数声明改为 `const` 箭头
+  —— 函数声明的提升会让 tsc 丢掉 `if (!wx)` 的 narrowing，后续仍报
+  possibly undefined。
+- **小程序系统主题强转（R5-7）**：`Taro.getAppBaseInfo as unknown as ...` 与
+  `info as { theme?: string }` 都是伪缺失 —— Taro 类型里本就声明了
+  `getAppBaseInfo()` 的 `theme` 字段与 `getSystemInfoSync()` 的 `theme`，直接
+  调用即可。
+- **移动端设备信息强转（R5-8）**：`Platform as unknown as { constants?: {...} }`
+  改为 `unknown` + 逐字段运行时校验（`typeof === 'string' | 'number'`）。顺带
+  堵住一个真实风险：非字符串字段会被原样拼进上报 payload 的 `deviceModel`。
+- **移动端 api 单例强转（R5-9）**：`(api as unknown as { request }).request =
+requestImpl` 改为 `api.request = requestImpl` —— `api` 的类型本就含 `request`
+  字段，强转只是绕开赋值检查。
+- **window 桥契约收编（R5-10）**：桌面端注入 `window` 的 5 个 `__dustnote*` 字段
+  与 `__DUSTNOTE_AUTOSTART__` / `__DUSTNOTE_UPDATER__`，此前在
+  `desktop/App.tsx`（9 处）、`autostart.ts`、`updater.ts`、
+  `web/SettingsDialog.tsx`（4 处）、`ImportExportDialog.tsx` 各自
+  `window as unknown as {...}`。新增 `shared/src/desktop-bridges.ts`
+  （`DustnoteWindowBridge` / `getWindowBridge()`）作为唯一契约并从
+  `@dustnote/shared` 导出；各使用点删掉本地 interface 与 `AUTOSTART_GLOBAL` /
+  `UPDATER_GLOBAL` 常量，`updater.ts` 保留 `export type { UpdateCheckResult }`
+  兼容旧引用。
+- **openExternalUrl 去重（R5-11）**：`AboutDialog` 与 `ProjectInfoPanel` 各存一份
+  逐字符相同的 `openExternalUrl`（含 `window as unknown as` 读桥），抽成
+  `web/src/lib/open-url.ts` 并改用 `getWindowBridge()`。
+- **主题引擎双重断言（R5-12）**：`shared/src/theme-engine.ts` 的
+  `nums as unknown as Rgb`（`number[]` → 三元组，单重断言即可）与
+  `surfaces as unknown as Rgb`（此时 `surfaces` 已收窄到含 `Rgb` 的联合，单重
+  断言即可）改为单重 `as Rgb`；`(surfaces as unknown[])[0] as unknown` 直接改
+  `surfaces[0]`（联合索引本就合法）。
+- **诊断路由 length 断言（R5-13）**：`server/src/routes/diagnostics.ts` 的
+  `(rows as unknown[]).length` 中 `rows` 来自 better-sqlite3 的 `.all()`，类型
+  已是数组，断言属冗余，直接 `rows.length`。
+- **诊断面板死数据行（R4-1）**：`DiagnosticsPanel` 常显「上次自动备份: 从未」
+  ——`auto-backup.ts` 的明文备份写入方在早期审计中已删除，
+  `dustnote:last-auto-backup` 从此无人写入，`getLastBackupTime()` 恒为 null。
+  移除该死行、死函数、2 条死测试与 2 个死 i18n key
+  （`settings.auto_backup_last` / `auto_backup_never`）；仍在被
+  `cleanupCache` 使用的 `clearAutoBackups` 保留。
+- **小程序锁定倒计时定时器每秒装卸（R4-2）**：`standalone-unlock` 的
+  `useEffect` 依赖里含 `now`，而 interval 回调又 `setNow`——每 tick 都清理
+  并重建一次 `setInterval`。改为只依赖 `lockout`（与 web / 安卓同口径），
+  锁定判定用 `Date.now()` 取当下值。
+- **小程序更新笔记的类型强转（R4-3）**：首页 3 处
+  `repo.updateNote(..., { ... } as any)` 都是不必要的 `any` 逃逸
+  （`UpdateNoteInput` 已声明 `isPinned?` / `isFavorite?`），改为字面量 /
+  三元分支，写错字段名现在会被 tsc 拦住。
+- **移动端自动更新检查空转（R4-4）**：`mobile/src/App.tsx` 在解锁进主界面
+  5s 后触发 `checkUpdateOnce()`，但 `.then` 里只有一个空 `if` 分支（注释声称
+  「SettingsScreen 的 onCheckUpdate 会处理提示」，实际那条联动从未存在），
+  结果被直接丢弃——每次启动都白跑一趟网络请求。移除该 effect 与 import。
+  注：移动端 force-update 目前仅在设置页手动检查时弹提示，与 web / 桌面端的
+  遮罩 + 横幅不同，自动强升需另立需求。
+- **小程序首页搜索 / 列表每渲染重算（R4-5）**：`searchRank` 是渲染内联
+  IIFE、`visibleNotes` 是裸链式调用，每次渲染（含与搜索无关的 notes /
+  筛选 / 选择态变化）都全量跑一遍倒排检索 + O(N log N) 排序。改
+  `useMemo`，只在查询词 / 明文表 / 视图 / 文件夹 / 标签变化时重算。
+- **清理缓存注释与实际不符（R4-6）**：`db.ts` 的 `cleanupCache` 注释称
+  「只清离线队列和旧的笔记明文缓存」「诊断日志保留最近 1000 条」「旧自动备份
+  保留最近 3 份」——实际清的是离线队列 + 全部诊断日志 + 遗留自动备份 key，
+  且根本不碰明文缓存。按实测改正注释。
+- **联机备份导入保留原 note id + 重映射 folderId（R3-1）**：`client-core` 的
+  `RemoteRepository.importBackup` 此前调 `createNote` 时**不带 `id`**，服务端生成
+  新 UUID；而密文 AAD 绑定 `noteId||userId`（`shared` `noteAad`），导入后解密必然
+  AES-GCM 认证失败——整库不可读。同时文件夹 id 未重映射，服务端 `ownsFolder`
+  校验失败会把 `folderId` 归一为 null，笔记全落「未分类」。现按 `shared/migration.ts`
+  的既有正确做法：建文件夹时维护旧→新 id 映射，笔记带原 `id` 并用映射后的
+  `folderId`（服务端 `POST /notes` 对同 id 幂等，重试安全）。
+- **移动端导入校验备份形状（R3-2）**：mobile / 小程序的导入此前只检查
+  `Array.isArray(notes)`，web 明文备份（无 `ciphertext`）会通过校验，接着
+  `clearBusinessData()` 清空本地库再写入解不开的笔记——原始数据一并丢失。形状
+  判定下沉到 `shared/src/backup-format.ts`（web 既有 `detectBackup` /
+  `toRepositoryBackup` 上移，三端共用），非密文契约备份在清库**之前**拒绝并提示；
+  顺带移除小程序设置页的 `as never` 生产强转。
+- **文档备份口径（R3-3）**：`docs/faq.md`、`docs/user-guide.md`、
+  `docs/privacy-policy.md`、`docs/self-hosting.md` 与 `README.md` 此前声称
+  「定期导出 ZIP 备份」「备份 ZIP 可在新设备导入」「选择导出密码（与主密码不同）」，
+  与产品不符：实际是 JSON 备份（web / 桌面端明文，移动端密文），Markdown / HTML /
+  PDF / ZIP 均为只读归档，且无导出密码。已按实测修正，并注明单机备份仅本设备
+  可恢复（跨设备走「模式切换」）。
+- **Web 缓存增量比较短路（R3-4）**：`web/src/lib/db.ts` 的 `sameJson` 此前对每条
+  笔记做 `JSON.stringify` 全量比较，而 store 复用未变 `NoteRow` / `NotePlaintext`
+  对象引用——每次保存都要序列化全库（O(N × 单条体积)）。加引用相等短路，只对
+  真正变化的条目序列化。
+- **KDF 日志守卫一致性（R3-5）**：`shared/src/crypto.ts` noble 回退分支的
+  `process.env.NODE_ENV` 检查缺 `typeof process !== 'undefined'`，在没有 `process`
+  的环境会 ReferenceError；已与 webcrypto 分支对齐。
+- **全量备份可恢复 + 跨端互导（B1）**：web / 桌面端的「全量备份」此前导出的
+  `.json` 被导入侧判为不支持格式而跳过——**备份导不回来**（P0-3 声称的
+  「可在另一设备完整恢复」实际不成立）。新增备份形状识别模块
+  （现 `shared/src/backup-format.ts`，R3-2 起下沉到共享层）统一识别三种备份形状
+  （web 明文 / DataRepository 密文契约 / 服务端
+  `/export/backup`），导入按形状分流：密文两种走 `repo.importBackup`（与
+  安卓 / 小程序同一条路径），web 明文备份按文件夹层级重建（父先建、子引用
+  新 id，坏引用放弃剩余而不是死循环）。导出补上 `folderId`，恢复不再把笔记
+  全丢进「未分类」。
+- **路由 asyncHandler 一致性（S-L1）**：`asyncHandler` 从 `auth.ts` 私有定义
+  抽到 `server/src/routes/async-handler.ts`；`shares.ts` 的 async 路由与
+  `void handlePublicShareAccess(...)` 公开分享入口此前都没走包装，一旦
+  rejection 漏出就是 unhandledRejection。
+- **API 清单生成器漏计与重复计（Z7）**：`scripts/gen-api-inventory.mjs` 的
+  `parseRoutes` 此前只认单行 `router.METHOD('path'`，Prettier 把长 handler
+  折行后一律解析不到——`POST /auth/setup`、`/auth/unlock`、`/auth/recover`、
+  `/auth/rewrap` 与唯一的公开端点 `POST /share/public/:token` 长期缺席
+  `docs/api.md`（门禁却报「一致」，因为文档本身也漏）。同时 `buildInventory`
+  按「挂载次数」重复发射整文件路由，`shares.ts` / `diagnostics.ts` 这类含
+  多个 Router 的文件行重复且「所属路由」错标。修复后清单 57→56 条，新增 2 条
+  回归测试覆盖折行写法与多 Router 归属。
+- **桌面更新下载补超时（P-R1）**：`download_and_run_installer` 用的是
+  `reqwest::get`（默认**无超时**），CDN 连接半开会让任务永久挂起、进度条停死
+  且无法取消。改为显式 `connect_timeout(30s)` + `read_timeout(120s)`。
+- **SyncEngine 鉴权失效不再静默清队列（M1）**：`client-core` 的 `SyncEngine.flush`
+  遇 401/403 改为 `authHalt` 停止重放并**保留队列**（与 web `flushQueue` 一致），
+  不再把「token 过期」当成普通失败逐条丢弃；其他 4xx 显式告警后丢弃，未知错误
+  走有界重试。`FlushSummary` 新增 `authHalt` 字段。
+- **离线队列容量按真实 UTF-8 字节计量（D3/D2/D4）**：`opByteSize` 此前用
+  `length` 估算，中文/emoji 严重低估，5 MB 上限形同虚设；改为 UTF-8 字节。
+  `enqueue` 的 `persist()` 失败时回滚内存队列，避免「内存有、存储没有」。
+  小程序按微信单 key 1 MB 限制设 900 KB 上限，`TaroQueueStorage.save` 失败
+  包成 `OfflineQueueStorageError`。
+- **队列满错误文案贯通三端（D1）**：`shared` 新增 `errors.queue_full` 与
+  `isOfflineQueueFullError`；web / mobile / miniprogram 词典补齐，写路径 catch
+  后 `toast`/`Alert` 显示可行动文案（web 侧吞掉重抛以避免 `void` 调用的
+  unhandled rejection）。
+- **预设模板 seed 对齐（M2/M3/M4）**：服务端 migration id=10 补齐 `tpl-bookmark`
+  等 7 行、图标改 lucide 名，与 `shared` 的 `PRESET_TEMPLATES` 逐字段一致
+  （新增 `templates-seed-parity.test.ts` 门禁）；`PATCH/POST /templates` 的
+  `category` 枚举补 `bookmark`；web `loadAll` / `loadTemplates` 滤掉服务端预设行，
+  消除重复磁贴与 React key 冲突。
+- **loadAll 分页上限与兜底（D5/D6）**：笔记分页撞到 200 页安全上限时 `console.warn`
+  显式告警（此前静默截断）；失败兜底只在模板为空时才重置为预设，避免把已加载的
+  自定义模板清空。
+- **移动端自定义模板可见（M5）**：安卓端此前只读内置 `PRESET_TEMPLATES`，web/
+  小程序创建的自定义模板完全不可见。新增 `mobile/src/lib/templates.ts`
+  （联机拉取 `/templates` + 预设合并 + E2EE 解密），列表页 FAB 与编辑页模板
+  弹窗都接入，自定义模板可直接应用。
+- **引导笔记三端统一（D7）**：种子内容收敛到 `shared/src/default-content.ts`，
+  web / mobile / miniprogram 共用一份平台中立文本（去掉 emoji 与平台专属交互词），
+  消除「同一产品不同设备第一印象不同」。
+- **全量备份导出内存优化（P3）**：`/export/backup` 不再逐条 `JSON.parse` + 中间
+  对象数组 + `JSON.stringify(..., null, 2)`，改为原样嵌入 ciphertext 字符串拼接；
+  嵌入前校验 ciphertext 是合法 JSON，脏数据跳过而不是让整份备份变成非法 JSON。
+- **Web 图片缓存写放大（P1）**：`web/src/lib/db.ts` 从「整库两个 key」改为
+  按笔记 key（`dustnote:note:<id>` / `dustnote:plain:<id>`）增量读写，带模块
+  快照与一次性旧键迁移，避免每次写都全量重序列化。
+- **缓存增量基线跨重启生效（P1 补强）**：`loadCachedNotes` 同时把读回的内容
+  登记为增量基线，否则重启后第一次保存仍会全量重写（恰好抵消按条存储的收益），
+  且「重启后删除笔记」会残留幽灵 key。
+- **模板占位符跨端口径（M3 补强）**：小程序「从模板新建」对自定义模板补上
+  `fillTemplatePlaceholders`，与 web / 安卓一致（此前会留下字面量 `{{date}}`）。
+- **小程序 WS 断连清理（P2a）**：`stopSyncWs()` 一并清掉 `loadDebounceTimer`，
+  避免已停用的防抖回调再触发整库重载。
+
+### 清理
+
+- **WebAuthn 半成品（Z1）**：删除无入口的 `webauthn-client.ts` 及其测试、
+  `@simplewebauthn/browser` 依赖；新增 migration 22 删除从未写入的
+  `webauthn_devices` 表。
+- **死代码导出（Z2）**：移除 `optimizeNoteImages` / `deleteImage` /
+  `countBase64Images` 及其测试（保留 `storeImage` / `getImage` /
+  `restoreNoteImages` / `replaceMissingImageRefs`）。
+- **i18n 死键（Z3）**：移除三端共 83 个未引用 key（web 31 / mobile 36 /
+  miniprogram 16），保留动态取词的 `settings.theme_*`；`pnpm i18n:check` 全绿。
+- **注释与文档漂移（Z4/Z5/M6）**：小程序设置页头注释改为已实现功能；迁移
+  id 16 跳号加说明；`docs/client-core-migration.md` 不再声称 web 已迁移
+  SyncEngine（web 仅复用 OfflineQueue，重放仍在 `flushQueue`）；
+  `client-core/README.md` 修正 sync-engine 的职责描述。
+
 ## [2.5.54] - 2026-10-20
 
 ### 变更

@@ -77,7 +77,9 @@ export default function StandaloneUnlock() {
 
   // 锁定中时定时刷新剩余时间
   useEffect(() => {
-    if (!isLocked(lockout, now)) return;
+    // 依赖只放 lockout：interval 回调自己 setNow，把 now 放进依赖会每秒
+    // 卸掉旧定时器再重建一个（每 tick 一次无谓的装卸），与 web / 安卓口径一致。
+    if (!isLocked(lockout, Date.now())) return;
     const timer = setInterval(() => {
       const next = Date.now();
       setNow(next);
@@ -87,7 +89,7 @@ export default function StandaloneUnlock() {
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [lockout, now]);
+  }, [lockout]);
 
   const locked = isLocked(lockout, now);
   const remainingMs = remainingLockoutMs(lockout, now);

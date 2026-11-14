@@ -4,6 +4,7 @@
 
 import type { StateCreator } from 'zustand';
 import { ApiException } from '@dustnote/shared';
+import i18n from '../i18n';
 import {
   encryptNote,
   decryptNote,
@@ -185,7 +186,7 @@ export const createOfflineSlice: StateCreator<StoreState, [], [], OfflineSlice> 
     if (!conflict) return;
 
     const masterKey = get().masterKey;
-    if (!masterKey) throw new Error('未解锁');
+    if (!masterKey) throw new Error(i18n.t('common.not_unlocked'));
 
     const chosen =
       choice === 'local' ? conflict.local : choice === 'server' ? conflict.server : conflict.merged;

@@ -21,6 +21,7 @@ import type { AuthUser } from '../middleware/auth.js';
 import { broadcastShareChanged } from '../services/sync-ws.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
 import { ipHash } from '../auth/ip-hash.js';
+import { asyncHandler } from './async-handler.js';
 import {
   isLocked,
   recordFailureAtomic,
@@ -58,89 +59,96 @@ const CreateShareSchema = z.object({
 
 // ========== 登录用户操作 ==========
 
-sharesRouter.post('/shares', async (req, res) => {
-  try {
-    const user = req.user as AuthUser;
-    const parsed = CreateShareSchema.safeParse(req.body);
-    if (!parsed.success) {
-      const issues = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
-      res.status(400).json({ error: 'invalid_body', message: issues });
-      return;
-    }
-    const db = getDb();
-    const note = db
-      .prepare(
-        `
+// asyncHandler：try/catch 内部已兜住业务错误，但 catch 自身再抛（如响应已发出
+// 后再 status(500)）时仍需 Express 接住，否则就是 unhandledRejection。
+sharesRouter.post(
+  '/shares',
+  asyncHandler(async (req, res) => {
+    try {
+      const user = req.user as AuthUser;
+      const parsed = CreateShareSchema.safeParse(req.body);
+      if (!parsed.success) {
+        const issues = parsed.error.issues
+          .map((i) => `${i.path.join('.')}: ${i.message}`)
+          .join('; ');
+        res.status(400).json({ error: 'invalid_body', message: issues });
+        return;
+      }
+      const db = getDb();
+      const note = db
+        .prepare(
+          `
       SELECT id, ciphertext, key_version, deleted_at
       FROM notes WHERE id = ? AND user_id = ?
     `
-      )
-      .get(parsed.data.noteId, user.userId) as
-      | { id: string; ciphertext: string; key_version: number; deleted_at: string | null }
-      | undefined;
-    if (!note) {
-      res.status(404).json({ error: 'note_not_found' });
-      return;
-    }
-    if (note.deleted_at) {
-      res.status(400).json({ error: 'note_deleted' });
-      return;
-    }
+        )
+        .get(parsed.data.noteId, user.userId) as
+        | { id: string; ciphertext: string; key_version: number; deleted_at: string | null }
+        | undefined;
+      if (!note) {
+        res.status(404).json({ error: 'note_not_found' });
+        return;
+      }
+      if (note.deleted_at) {
+        res.status(400).json({ error: 'note_deleted' });
+        return;
+      }
 
-    const id = parsed.data.id ?? randomUUID();
-    const token = randomBytes(24).toString('base64url');
-    const passwordHash = parsed.data.password ? await hashPassword(parsed.data.password) : null;
-    const expiresAt = parsed.data.expiresIn
-      ? new Date(Date.now() + parsed.data.expiresIn * 1000).toISOString()
-      : null;
+      const id = parsed.data.id ?? randomUUID();
+      const token = randomBytes(24).toString('base64url');
+      const passwordHash = parsed.data.password ? await hashPassword(parsed.data.password) : null;
+      const expiresAt = parsed.data.expiresIn
+        ? new Date(Date.now() + parsed.data.expiresIn * 1000).toISOString()
+        : null;
 
-    // 事务：分享写入 + 审计日志原子化，避免审计缺失或分享残留
-    db.transaction(() => {
-      db.prepare(
-        `
+      // 事务：分享写入 + 审计日志原子化，避免审计缺失或分享残留
+      db.transaction(() => {
+        db.prepare(
+          `
         INSERT INTO shares (id, note_id, user_id, token, ciphertext, wrapped_share_key, password_hash, expires_at, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) ON CONFLICT(id) DO NOTHING
       `
-      ).run(
+        ).run(
+          id,
+          note.id,
+          user.userId,
+          token,
+          JSON.stringify(parsed.data.ciphertext),
+          JSON.stringify(parsed.data.wrappedShareKey),
+          passwordHash,
+          expiresAt
+        );
+
+        // 审计：分享创建。带密码 / 过期时间写入 meta 便于事后排查
+        db.prepare(
+          'INSERT INTO audit_log (user_id, device_id, event, ip_hash, meta) VALUES (?, ?, ?, ?, ?)'
+        ).run(
+          user.userId,
+          user.deviceId,
+          'share_create',
+          ipHash(req),
+          JSON.stringify({ shareId: id, noteId: note.id, hasPassword: !!passwordHash, expiresAt })
+        );
+      })();
+
+      logger.info({ userId: user.userId, shareId: id, hasPassword: !!passwordHash }, '分享已创建');
+      broadcastShareChanged(user.userId, { id, op: 'create' });
+      // 读取持久化行返回：幂等重放时(ON CONFLICT 未插入)返回原 token/URL，而非本次新生成的 token
+      const persisted = db
+        .prepare('SELECT token, expires_at FROM shares WHERE id = ? AND user_id = ?')
+        .get(id, user.userId) as { token: string; expires_at: string | null } | undefined;
+      res.status(201).json({
         id,
-        note.id,
-        user.userId,
-        token,
-        JSON.stringify(parsed.data.ciphertext),
-        JSON.stringify(parsed.data.wrappedShareKey),
-        passwordHash,
-        expiresAt
-      );
-
-      // 审计：分享创建。带密码 / 过期时间写入 meta 便于事后排查
-      db.prepare(
-        'INSERT INTO audit_log (user_id, device_id, event, ip_hash, meta) VALUES (?, ?, ?, ?, ?)'
-      ).run(
-        user.userId,
-        user.deviceId,
-        'share_create',
-        ipHash(req),
-        JSON.stringify({ shareId: id, noteId: note.id, hasPassword: !!passwordHash, expiresAt })
-      );
-    })();
-
-    logger.info({ userId: user.userId, shareId: id, hasPassword: !!passwordHash }, '分享已创建');
-    broadcastShareChanged(user.userId, { id, op: 'create' });
-    // 读取持久化行返回：幂等重放时(ON CONFLICT 未插入)返回原 token/URL，而非本次新生成的 token
-    const persisted = db
-      .prepare('SELECT token, expires_at FROM shares WHERE id = ? AND user_id = ?')
-      .get(id, user.userId) as { token: string; expires_at: string | null } | undefined;
-    res.status(201).json({
-      id,
-      token: persisted?.token ?? token,
-      url: `/share/${persisted?.token ?? token}`,
-      expiresAt: persisted?.expires_at ?? expiresAt,
-    });
-  } catch (err) {
-    logger.error({ err }, '创建分享失败');
-    res.status(500).json({ error: 'internal_error' });
-  }
-});
+        token: persisted?.token ?? token,
+        url: `/share/${persisted?.token ?? token}`,
+        expiresAt: persisted?.expires_at ?? expiresAt,
+      });
+    } catch (err) {
+      logger.error({ err }, '创建分享失败');
+      res.status(500).json({ error: 'internal_error' });
+    }
+  })
+);
 
 sharesRouter.get('/shares', (req, res) => {
   const user = req.user as AuthUser;
@@ -352,7 +360,9 @@ async function handlePublicShareAccess(
 
 publicSharesRouter.post(
   '/share/public/:token',
-  (req, res) => void handlePublicShareAccess(req, res)
+  // 此前是 `void handlePublicShareAccess(...)`：promise 被丢弃，
+  // handlePublicShareAccess 一旦漏出 rejection 就是 unhandledRejection。
+  asyncHandler(handlePublicShareAccess)
 );
 // GET 通道已移除:query 中的分享密码会落入 nginx access log(审计 L1);
 // 全部客户端(web/小程序)均已使用 POST body

@@ -183,12 +183,13 @@ describe('data-slice createNoteFromTemplate', () => {
 
   it('masterKey 缺失 → 抛 "未解锁"', async () => {
     const { actions } = makeStore({ masterKey: null, templates: [templateRow('t1')] });
-    await expect(actions.createNoteFromTemplate('t1')).rejects.toThrow(/未解锁/);
+    // i18n 是桩（t 返回 key），断言只关心 key 名
+    await expect(actions.createNoteFromTemplate('t1')).rejects.toThrow(/common\.not_unlocked/);
   });
 
   it('模板不存在 → 抛 "模板不存在"', async () => {
     const { actions } = makeStore({ templates: [] });
-    await expect(actions.createNoteFromTemplate('missing')).rejects.toThrow(/模板不存在/);
+    await expect(actions.createNoteFromTemplate('missing')).rejects.toThrow(/templates\.not_found/);
   });
 
   it('preset 模板：直接用 fillTemplatePlaceholders + 不调 decryptString', async () => {

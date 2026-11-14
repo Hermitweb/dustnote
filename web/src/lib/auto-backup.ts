@@ -7,21 +7,17 @@
  * 的写入/恢复函数（performAutoBackup / restoreAutoBackup 等）已删除；
  * 服务端已有加密的每日自动备份（server/src/services/backup-scheduler.ts）。
  *
- * 这里仅保留两个遗留接口：
- * - getLastBackupTime：诊断面板读取历史时间戳（新部署恒为 null，无害）
+ * 这里仅保留一个遗留接口：
  * - clearAutoBackups：删除账户/清理数据时抹掉历史遗留的 IndexedDB 备份
+ *   （诊断面板曾读的 getLastBackupTime 已随死数据行一并移除，见 R4-1）
  */
 
-import { get, del } from 'idb-keyval';
+import { del } from 'idb-keyval';
 import { logger } from './diagnostics';
 
 const AUTO_BACKUPS_KEY = 'dustnote:auto-backups';
+/** 历史遗留时间戳 key（写入方已随明文备份函数一并删除，仅剩清理用途） */
 const LAST_BACKUP_KEY = 'dustnote:last-auto-backup';
-
-/** 获取上次自动备份时间（历史遗留；新部署恒为 null。用于设置页显示） */
-export async function getLastBackupTime(): Promise<string | null> {
-  return (await get<string>(LAST_BACKUP_KEY)) ?? null;
-}
 
 /** 清空所有自动备份遗留数据（用户主动清理时调用） */
 export async function clearAutoBackups(): Promise<void> {

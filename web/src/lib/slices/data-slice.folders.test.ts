@@ -213,7 +213,8 @@ describe('data-slice folders + permanentDeleteNote', () => {
   describe('renameFolder', () => {
     it('空名（含空白） → 抛 "文件夹名不能为空"', async () => {
       const { actions } = makeStore();
-      await expect(actions.renameFolder('f1', '   ')).rejects.toThrow(/文件夹名不能为空/);
+      // i18n 是桩（t 返回 key），断言只关心 key 名
+      await expect(actions.renameFolder('f1', '   ')).rejects.toThrow(/sidebar\.name_empty/);
       expect(apiPatch).not.toHaveBeenCalled();
     });
 

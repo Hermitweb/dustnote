@@ -14,6 +14,7 @@ import { checkForUpdate, type CheckUpdateResult } from '@dustnote/shared';
 import { getCurrentMode, resolveBaseUrl } from './mode-store';
 import { useAuthStore } from '../state/auth';
 import { APP_VERSION } from './version';
+import i18n from './i18n';
 
 const UPDATE_CHECK_TIMEOUT_MS = 10_000; // 10s 超时
 const MIN_INTERVAL_MS = 5_000; // 节流：5s 内不发重复请求
@@ -31,7 +32,10 @@ export async function checkUpdateOnce(): Promise<CheckUpdateResult> {
   // 单机模式（无服务器）：跳过更新检查
   const { mode } = getCurrentMode();
   if (mode === 'standalone') {
-    const result: CheckUpdateResult = { status: 'ok', message: '单机模式无需检查更新' };
+    const result: CheckUpdateResult = {
+      status: 'ok',
+      message: i18n.t('settings.update_skip_standalone'),
+    };
     lastResult = result;
     lastCheckedAt = now;
     return result;

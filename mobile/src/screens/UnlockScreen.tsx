@@ -18,7 +18,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../App';
 import ReactNativeBiometrics from 'react-native-biometrics';
 import { useAuthStore } from '../state/auth';
-import { apiErrorCode } from '@dustnote/shared';
+import { apiErrorCode, LEGACY_TOTP_MESSAGE } from '@dustnote/shared';
 import { useColors } from '../theme';
 import { GlassScreen } from '../components/GlassScreen';
 import { GlassSurface } from '../components/GlassSurface';
@@ -71,7 +71,7 @@ export function UnlockScreen() {
         code === 'device_not_found' ||
         code === 'version_not_found' ||
         status === 404;
-      if (code === 'totp_required' || msg.includes('两步验证码')) {
+      if (code === 'totp_required' || msg.includes(LEGACY_TOTP_MESSAGE)) {
         setShowTotp(true);
         Alert.alert(t('auth.totp_required_title'), t('auth.totp_required_detail'));
       } else if (isNotFoundish) {

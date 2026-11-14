@@ -18,6 +18,7 @@
 | `net-utils.ts`                   | 内网判定（允许 HTTP 回环/局域网的边界在这）                                         | 各端                            |
 | `update-check.ts` / `version.ts` | 版本比较与强制升级判定                                                              | 各端                            |
 | `migration.ts`                   | 数据/密钥格式迁移的共享步骤                                                         | 各端                            |
+| `backup-format.ts`               | 备份 JSON 形状识别与归一化（web 明文 / 密文契约 / 服务端导出）                      | 各端                            |
 | `templates.ts`                   | 内置笔记模板                                                                        | 各端                            |
 | `styles/tokens.css`              | **设计令牌唯一真源**（含极光与玻璃材质约束）                                        | web、site                       |
 | `tailwind-colors.mjs`            | 语义色 → Tailwind 的映射，避免两端各抄一份                                          | web、site                       |

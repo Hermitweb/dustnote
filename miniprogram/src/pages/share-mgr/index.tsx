@@ -52,7 +52,7 @@ const copyShareLink = async (s: ShareItem): Promise<void> => {
         ? `${window.location.origin}/#/pages/share/index?token=${s.token}&key=${key}`
         : `${(useModeStore.getState().serverUrl ?? '').replace(/\/+$/, '')}/share/${s.token}#${key}`;
     await Taro.setClipboardData({ data: shareUrl });
-    Taro.showToast({ title: t('share_mgr.link_copied'), icon: 'success' });
+    Taro.showToast({ title: t('common.link_copied'), icon: 'success' });
   } catch {
     Taro.showToast({ title: t('common.operation_failed'), icon: 'none' });
   }

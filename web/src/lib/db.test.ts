@@ -6,8 +6,8 @@
  */
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { get as idbGet, set as idbSet, del as idbDel } from 'idb-keyval';
-import { randomBytes } from '@dustnote/shared';
+import { get as idbGet, set as idbSet } from 'idb-keyval';
+import { encryptString, randomBytes } from '@dustnote/shared';
 import type { NoteRow, NotePlaintext, Folder } from './store';
 
 vi.mock('./offline-queue', () => ({ clear: vi.fn().mockResolvedValue(undefined) }));
@@ -32,7 +32,8 @@ const KEYS = {
 } as const;
 
 async function resetIdb(): Promise<void> {
-  await Promise.all([idbDel(KEYS.notes), idbDel(KEYS.notesPlain), idbDel(KEYS.folders)]);
+  // clearCache 同时重置模块级增量快照，避免用例之间串味
+  await clearCache();
 }
 
 function makeRow(id: string, ct: string): [string, NoteRow] {
@@ -67,12 +68,10 @@ describe('web db cache', () => {
       const notes = new Map([makeRow('n-1', 'cipher-1')]);
       const plain = new Map([makePlain('n-1', 'title-1')]);
       await cacheNotes(notes, plain);
-      // 密文已存
-      const notesArr = await idbGet<[string, NoteRow][]>(KEYS.notes);
-      expect(notesArr?.[0]?.[0]).toBe('n-1');
-      // 明文缓存被删（无密钥不落明文）
-      const plainBlob = await idbGet(KEYS.notesPlain);
-      expect(plainBlob).toBeUndefined();
+      const got = await loadCachedNotes();
+      expect(got.notes.get('n-1')?.ciphertext).toBe('cipher-1');
+      // 明文不落盘（无密钥）
+      expect(got.plain.size).toBe(0);
     });
 
     it('有 localKey → 明文被加密落盘，loadCachedNotes + localKey 还原', async () => {
@@ -118,6 +117,83 @@ describe('web db cache', () => {
       expect(got.plain.size).toBe(0);
     });
 
+    it('旧版整表 key 自动迁移为按条 key（含整体加密的明文）', async () => {
+      const localKey = randomBytes(32);
+      const row = makeRow('n-1', 'cipher-1')[1];
+      const plainArr: [string, NotePlaintext][] = [
+        ['n-1', { title: '尘渊', content: '正文', tags: [] }],
+      ];
+      await idbSet(KEYS.notes, [['n-1', row]]);
+      await idbSet(KEYS.notesPlain, await encryptString(localKey, JSON.stringify(plainArr), 1));
+
+      const got = await loadCachedNotes(localKey);
+      expect(got.notes.get('n-1')?.ciphertext).toBe('cipher-1');
+      expect(got.plain.get('n-1')?.title).toBe('尘渊');
+      // 旧整表 key 已清理，避免残留双份数据
+      expect(await idbGet(KEYS.notes)).toBeUndefined();
+      expect(await idbGet(KEYS.notesPlain)).toBeUndefined();
+    });
+
+    it('增量写：删除笔记后再次缓存，按条 key 同步删除（不残留幽灵明文）', async () => {
+      const localKey = randomBytes(32);
+      await cacheNotes(
+        new Map([makeRow('n-1', 'c1'), makeRow('n-2', 'c2')]),
+        new Map([makePlain('n-1', 'a'), makePlain('n-2', 'b')]),
+        localKey
+      );
+      await cacheNotes(new Map([makeRow('n-2', 'c2')]), new Map([makePlain('n-2', 'b')]), localKey);
+      const got = await loadCachedNotes(localKey);
+      expect(got.notes.has('n-1')).toBe(false);
+      expect(got.plain.has('n-1')).toBe(false); // 明文幽灵会泄露已删笔记
+      expect(got.notes.get('n-2')?.ciphertext).toBe('c2');
+    });
+
+    it('loadCachedNotes 建立增量基线：重启后删除笔记同样不残留幽灵 key', async () => {
+      const localKey = randomBytes(32);
+      await cacheNotes(
+        new Map([makeRow('n-1', 'c1'), makeRow('n-2', 'c2')]),
+        new Map([makePlain('n-1', 'a'), makePlain('n-2', 'b')]),
+        localKey
+      );
+      // 模拟重启：重新从 IndexedDB 读回，模块级快照由 loadCachedNotes 重建
+      await loadCachedNotes(localKey);
+      await cacheNotes(new Map([makeRow('n-2', 'c2')]), new Map([makePlain('n-2', 'b')]), localKey);
+      const got = await loadCachedNotes(localKey);
+      expect(got.notes.has('n-1')).toBe(false);
+      expect(got.plain.has('n-1')).toBe(false);
+      expect(got.notes.get('n-2')?.ciphertext).toBe('c2');
+    });
+
+    it('幂等：同一份内容重复缓存不报错且结果不变', async () => {
+      const localKey = randomBytes(32);
+      const notes = new Map([makeRow('n-1', 'c')]);
+      const plain = new Map([makePlain('n-1', 't')]);
+      await cacheNotes(notes, plain, localKey);
+      await cacheNotes(notes, plain, localKey);
+      const got = await loadCachedNotes(localKey);
+      expect(got.notes.size).toBe(1);
+      expect(got.plain.get('n-1')?.title).toBe('t');
+    });
+
+    it('引用相等短路：重复缓存同一 Map 不触发 JSON.stringify', async () => {
+      const localKey = randomBytes(32);
+      const notes = new Map([makeRow('n-1', 'c')]);
+      await cacheNotes(notes, new Map(), localKey);
+
+      // 同一引用再缓存：old === row，必须走引用短路而不是全量序列化
+      const sameRefSpy = vi.spyOn(JSON, 'stringify');
+      await cacheNotes(notes, new Map(), localKey);
+      expect(sameRefSpy).not.toHaveBeenCalled();
+      sameRefSpy.mockRestore();
+
+      // 内容真变了：必须序列化比较（否则会漏写）
+      const changed = new Map([['n-1', { ...notes.get('n-1')!, ciphertext: 'changed' }]]);
+      const changedSpy = vi.spyOn(JSON, 'stringify');
+      await cacheNotes(changed, new Map(), localKey);
+      expect(changedSpy).toHaveBeenCalled();
+      changedSpy.mockRestore();
+    });
+
     it('loadCachedNotes 密文不存在 → 空 Map', async () => {
       const got = await loadCachedNotes();
       expect(got.notes.size).toBe(0);
@@ -160,28 +236,13 @@ describe('web db cache', () => {
   });
 
   describe('clearCache / clearPlainCache', () => {
-    it('clearCache → 三个 key 全清', async () => {
-      await idbSet(KEYS.notes, [
-        [
-          'n-1',
-          {
-            id: 'n-1',
-            ciphertext: 'c',
-            keyVersion: 1,
-            isPinned: false,
-            isFavorite: false,
-            deletedAt: null,
-            version: 1,
-            clientUpdatedAt: '2026-01-01',
-            serverUpdatedAt: '2026-01-01',
-            folderId: null,
-          },
-        ],
-      ]);
-      await idbSet(KEYS.notesPlain, { v: 1, k: 1, n: 'x', c: 'y' });
+    it('clearCache → 按条 key 与旧整表 key 全清', async () => {
+      const localKey = randomBytes(32);
+      await cacheNotes(new Map([makeRow('n-1', 'c')]), new Map([makePlain('n-1', 'p')]), localKey);
       await idbSet(KEYS.folders, []);
       await clearCache();
-      expect(await idbGet(KEYS.notes)).toBeUndefined();
+      expect((await loadCachedNotes(localKey)).notes.size).toBe(0);
+      expect((await loadCachedNotes(localKey)).plain.size).toBe(0);
       expect(await idbGet(KEYS.notesPlain)).toBeUndefined();
       expect(await idbGet(KEYS.folders)).toBeUndefined();
     });
@@ -193,7 +254,9 @@ describe('web db cache', () => {
       await cacheNotes(notes, plain, localKey);
       await cacheFolders([]);
       await clearPlainCache();
-      expect(await idbGet(KEYS.notes)).toBeDefined();
+      const after = await loadCachedNotes(localKey);
+      expect(after.notes.get('n-1')?.ciphertext).toBe('c'); // 密文保留加速解锁加载
+      expect(after.plain.size).toBe(0); // 明文已清（锁定态不留明文）
       expect(await idbGet(KEYS.notesPlain)).toBeUndefined();
       expect(await idbGet(KEYS.folders)).toBeDefined();
     });
@@ -226,7 +289,7 @@ describe('web db cache', () => {
       const r = await cleanupCache();
       expect(r.cleared).toEqual(['offline-queue', 'diagnostics', 'auto-backups']);
       // 笔记仍在
-      expect((await idbGet(KEYS.notes))?.[0]?.[0]).toBe('n-1');
+      expect((await loadCachedNotes()).notes.get('n-1')?.ciphertext).toBe('c');
     });
   });
 });

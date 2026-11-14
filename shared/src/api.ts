@@ -56,7 +56,7 @@ export class ApiException extends Error {
 const defaultFetch: FetchFn = async (url, init) => {
   const res = await fetch(url, {
     method: init.method,
-    headers: init.headers as unknown as HeadersInit,
+    headers: init.headers,
     ...(init.body !== undefined ? { body: init.body } : {}),
     ...(init.signal ? { signal: init.signal } : {}),
   });
@@ -108,7 +108,7 @@ export class ApiClient {
         const res = await fetch(url, {
           ...init,
           method,
-          headers: headers as unknown as HeadersInit,
+          headers: headers,
           body: body as BodyInit,
           ...(controller ? { signal: controller.signal } : {}),
         });

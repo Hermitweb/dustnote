@@ -308,7 +308,8 @@ describe('data-slice.loadAll 剩余分支 Round11', () => {
         ]),
       });
       await actions.loadAll();
-      expect(state.notesPlain.get('n1')?.title).toBe('解密失败');
+      // i18n 是桩（t 返回 key），断言只关心 key 名
+      expect(state.notesPlain.get('n1')?.title).toBe('history.decrypt_fail');
     });
   });
 
@@ -342,6 +343,68 @@ describe('data-slice.loadAll 剩余分支 Round11', () => {
       });
       await actions.loadAll();
       expect(localStorage.getItem('dustnote.lang')).toBeNull();
+    });
+  });
+
+  describe('templates 合并去重（服务端返回预设行）', () => {
+    const serverPresetBlank = {
+      id: 'tpl-blank',
+      userId: null,
+      name: '空白笔记',
+      description: '从零开始',
+      category: 'blank',
+      icon: 'note',
+      content: '',
+      isPreset: true,
+      sortOrder: 1,
+      createdAt: '2026-07-29T00:00:00.000Z',
+      updatedAt: '2026-07-29T00:00:00.000Z',
+    };
+    const serverCustom = {
+      id: 'ct-1',
+      userId: 'u-1',
+      name: '我的模板',
+      description: '',
+      category: 'custom',
+      icon: 'note',
+      content: '{"v":1,"k":"k","n":"n","c":""}',
+      isPreset: false,
+      sortOrder: 100,
+      createdAt: '2026-08-01T00:00:00.000Z',
+      updatedAt: '2026-08-01T00:00:00.000Z',
+    };
+
+    function mockTemplateResponses() {
+      loadCachedNotes.mockResolvedValueOnce({ notes: new Map(), plain: new Map() });
+      loadCachedFolders.mockResolvedValueOnce([]);
+      apiGet
+        .mockResolvedValueOnce({ notes: [], nextCursor: null })
+        .mockResolvedValueOnce({ folders: [] })
+        .mockResolvedValueOnce({ templates: [serverPresetBlank, serverCustom] });
+    }
+
+    it('loadAll：服务端预设行被滤掉，只留 bundled 预设 + 自定义（id 不重复）', async () => {
+      mockTemplateResponses();
+      const { actions, state } = makeStore();
+      await actions.loadAll();
+
+      const ids = state.templates.map((t) => t.id);
+      expect(new Set(ids).size).toBe(ids.length); // 无重复 key
+      expect(ids).toContain('ct-1'); // 自定义模板保留
+      expect(ids.filter((id) => id === 'tpl-blank').length).toBe(1);
+      expect(state.templates.filter((t) => t.isPreset)).toHaveLength(7);
+      // 命中的是 bundled 副本（icon 名而非服务端 emoji）
+      expect(state.templates.find((t) => t.id === 'tpl-blank')?.icon).toBe('note');
+    });
+
+    it('loadTemplates：同一口径去重', async () => {
+      apiGet.mockResolvedValueOnce({ templates: [serverPresetBlank, serverCustom] });
+      const { actions, state } = makeStore();
+      await actions.loadTemplates();
+      const ids = state.templates.map((t) => t.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(ids).toContain('ct-1');
+      expect(state.templates.filter((t) => t.isPreset)).toHaveLength(7);
     });
   });
 });

@@ -2,7 +2,7 @@
  * 回收站自动清理
  *
  * 策略（与 roadmap §M1 一致）：
- * - 软删除超过 30 天的笔记定期永久删除
+ * - 软删除超过 TRASH_RETENTION_DAYS 天（默认 30，可用环境变量覆盖）的笔记定期永久删除
  * - 服务端启动时跑一次，之后每小时跑一次
  * - 单用户场景下 notes 表数据量有限，全表扫描开销可忽略
  *
@@ -11,13 +11,15 @@
  */
 
 import { getDb } from '../db.js';
+import { config } from '../env.js';
 import { logger } from '../logger.js';
 import { broadcastNoteChanged } from './sync-ws.js';
 
-export const TRASH_RETENTION_DAYS = 30;
-export const SHARE_RETENTION_DAYS = 30; // 分享失效后密文保留天数
-export const AUDIT_RETENTION_DAYS = 180; // 审计日志保留天数（GDPR 去标识化的替代做法：到期物理删除）
-const CLEANUP_INTERVAL_MS = 60 * 60 * 1000; // 1 小时
+// 保留期全部可配（默认值即原硬编码值）：生产调参不需要改源码。
+export const TRASH_RETENTION_DAYS = config.trashRetentionDays;
+export const SHARE_RETENTION_DAYS = config.shareRetentionDays; // 分享失效后密文保留天数
+export const AUDIT_RETENTION_DAYS = config.auditRetentionDays; // 审计日志保留天数（GDPR 去标识化的替代做法：到期物理删除）
+const CLEANUP_INTERVAL_MS = config.cleanupIntervalMinutes * 60_000;
 
 /**
  * 修剪审计日志（M3）：unlock 失败等匿名事件可被外部无限写入，不修剪会

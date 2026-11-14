@@ -32,15 +32,19 @@ export type ThemeId =
   | 'minimal-white'
   | 'liquid-glass';
 
-/** 主题元数据（与 Web 端 THEMES 一致；id 必须存在于 shared 种子表） */
-export const THEMES: { id: ThemeId; name: string }[] = [
-  { id: 'mint-dawn', name: '尘心晨光' },
-  { id: 'mist-blue', name: '雾霭蓝调' },
-  { id: 'dusk-forest', name: '暮色森林' },
-  { id: 'caramel-warm', name: '焦糖暖光' },
-  { id: 'sakura-pink', name: '樱粉物语' },
-  { id: 'minimal-white', name: '极简白' },
-  { id: 'liquid-glass', name: '液态玻璃' },
+/**
+ * 主题元数据（与 Web 端 THEMES 一致；id 必须存在于 shared 种子表）。
+ * 展示名不在这里：各端统一用 `settings.theme_<id>` 词典 key 取词，
+ * 避免同一份主题名在多处各写一遍而漂移。
+ */
+export const THEMES: { id: ThemeId }[] = [
+  { id: 'mint-dawn' },
+  { id: 'mist-blue' },
+  { id: 'dusk-forest' },
+  { id: 'caramel-warm' },
+  { id: 'sakura-pink' },
+  { id: 'minimal-white' },
+  { id: 'liquid-glass' },
 ];
 
 /** RN 侧消费的形状：7 个基础色 + 引擎保证 AA 的三档强调/状态色 */

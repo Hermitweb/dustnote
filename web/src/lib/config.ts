@@ -4,6 +4,8 @@
  * 支持部署时预置，也支持应用内修改
  */
 
+import i18n from './i18n';
+
 export interface AppConfig {
   /** API 服务器地址 */
   apiBase: string;
@@ -83,6 +85,12 @@ export function saveConfig(patch: Partial<AppConfig>): AppConfig {
   return cached;
 }
 
+/** 从 apiBase 提取服务器 origin（小程序引导地址必须是绝对地址，相对路径返回 null） */
+function serverOrigin(apiBase: string): string | null {
+  const m = /^https?:\/\/[^/]+/i.exec(apiBase.trim());
+  return m ? m[0] : null;
+}
+
 /** 生成各平台配置文件内容 */
 export function generatePlatformConfig(
   platform: 'desktop' | 'miniprogram' | 'web' | 'android' | 'ios'
@@ -97,23 +105,32 @@ export function generatePlatformConfig(
     case 'desktop':
     case 'web':
       return JSON.stringify({ ...base, platform }, null, 2);
-    case 'miniprogram':
-      // 小程序：替换 state/auth.ts 中的 API_BASE 常量
+    case 'miniprogram': {
+      // 小程序的部署引导地址在构建期经 DUSTNOTE_DEPLOY_URL 注入
+      // （miniprogram/config/index.ts → Taro DefinePlugin），产物上传后新设备
+      // 首启自动连线。旧版说明让用户手改 src/state/auth.ts 的 API_BASE——该常量
+      // 已随模式选择页下线，照着改不生效，且违背「生产不改源码」。
+      // 说明文案走词典：生成物会展示在部署管理预览里，语言必须跟随界面。
+      const origin = serverOrigin(cfg.apiBase);
+      const cmd = origin
+        ? `DUSTNOTE_DEPLOY_URL=${origin} pnpm build:miniprogram`
+        : 'DUSTNOTE_DEPLOY_URL=https://your-server.example.com pnpm build:miniprogram';
+      const line = (key: string) => `// ${i18n.t(key)}`;
+      const bullet = (key: string) => `// - ${i18n.t(key)}`;
       return [
-        `// 小程序配置文件 - 替换 src/state/auth.ts 中 API_BASE 常量`,
-        `// 或在 config/index.ts 的 defineConstants 中设置`,
-        ``,
-        `// 方法 1：直接修改 src/state/auth.ts`,
-        `const API_BASE = '${cfg.apiBase}/api/v1';`,
-        ``,
-        `// 方法 2：在 config/index.ts 的 defineConstants 中添加：`,
-        `defineConstants: {`,
-        ` API_BASE: JSON.stringify('${cfg.apiBase}/api/v1'),`,
-        `},`,
-        ``,
-        `// 然后在 src/state/auth.ts 中改为：`,
-        `const API_BASE = process.env.API_BASE || 'http://localhost:3210/api/v1';`,
+        line('admin.config_title'),
+        '//',
+        line('admin.config_build_cmd'),
+        `//   ${cmd}`,
+        '//',
+        line('admin.config_notes'),
+        bullet('admin.config_note_url'),
+        line('admin.config_note_domain'),
+        bullet('admin.config_note_server'),
+        bullet('admin.config_note_dist'),
+        ...(origin ? [] : ['//', line('admin.config_warn_rel'), line('admin.config_warn_action')]),
       ].join('\n');
+    }
     case 'android':
     case 'ios':
       return JSON.stringify(

@@ -5,6 +5,7 @@
  */
 
 import type { StateCreator } from 'zustand';
+import i18n from '../i18n';
 import {
   type Ciphertext,
   generateRecoveryCode,
@@ -131,10 +132,10 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
 
   async unlockStandalone(password: string): Promise<void> {
     const { localAuthBlob, lockoutState } = get();
-    if (!localAuthBlob) throw new Error('未初始化');
+    if (!localAuthBlob) throw new Error(i18n.t('auth.not_initialized'));
     if (isLocked(lockoutState)) {
       const remaining = remainingLockoutMs(lockoutState);
-      throw new Error(`账号已锁定，请 ${Math.ceil(remaining / 1000)} 秒后重试`);
+      throw new Error(i18n.t('auth.locked_retry', { sec: Math.ceil(remaining / 1000) }));
     }
     const result = await unlockLocalAuth(password, localAuthBlob);
     if (!result.success) {
@@ -142,9 +143,9 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
       saveLockoutState(newState);
       set({ lockoutState: newState } as Partial<StoreState>);
       if (isLocked(newState)) {
-        throw new Error(`密码错误次数过多，账号已锁定 ${LOCAL_LOCKOUT_DURATION_MS / 60000} 分钟`);
+        throw new Error(i18n.t('auth.locked_minutes', { min: LOCAL_LOCKOUT_DURATION_MS / 60000 }));
       }
-      throw new Error('主密码错误');
+      throw new Error(i18n.t('auth.master_password_wrong'));
     }
     const successState = recordSuccessfulAttempt();
     saveLockoutState(successState);
@@ -157,10 +158,10 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
 
   async recoverStandalone(recoveryCode: string, newPassword: string): Promise<void> {
     const { localAuthBlob } = get();
-    if (!localAuthBlob) throw new Error('未初始化');
+    if (!localAuthBlob) throw new Error(i18n.t('auth.not_initialized'));
     const result = await recoverLocalAuth(recoveryCode, newPassword, localAuthBlob);
     if (!result.success || !result.blob || !result.masterKey || !result.recoveryCode) {
-      throw new Error('恢复码错误');
+      throw new Error(i18n.t('auth.recovery_code_wrong'));
     }
     saveLocalAuthBlob(result.blob);
     clearLockoutState();
@@ -244,7 +245,7 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
       wrappedMasterKeyRc: wrappedRc,
       pwSalt: toBase64(pwSalt),
       rcSalt: toBase64(rcSalt),
-      deviceName: 'Web 浏览器',
+      deviceName: i18n.t('auth.device_name'),
     });
 
     set({
@@ -268,7 +269,7 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
       }>('/auth/status');
       salt = status.pwSalt;
       if (status.kdfParams) kdfParams = status.kdfParams;
-      if (!salt) throw new Error('系统未初始化');
+      if (!salt) throw new Error(i18n.t('auth.system_not_initialized'));
     }
 
     // 派生必须用服务端记录的账号 KDF 参数——Argon2id 老账号用新默认
@@ -276,7 +277,7 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
     const pw = await deriveSecretsInWorker(password, fromBase64(salt), kdfParams ?? undefined);
     const body: { authKey: string; deviceName: string; totpCode?: string } = {
       authKey: toBase64(pw.authKey),
-      deviceName: 'Web 浏览器',
+      deviceName: i18n.t('auth.device_name'),
     };
     if (totpCode) body.totpCode = totpCode;
     const r = await api().post<{
@@ -323,7 +324,7 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
       wrappedMasterKey: Ciphertext;
     }>('/auth/recover', {
       recoveryAuthKey: toBase64(rc.authKey),
-      deviceName: 'Web 浏览器（恢复）',
+      deviceName: i18n.t('auth.device_name_recover'),
     });
 
     const masterKey = await unwrapKey(rc.kek, r.wrappedMasterKey);
@@ -352,15 +353,15 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
   },
 
   async changePassword(masterPassword: string, newPassword: string): Promise<void> {
-    if (newPassword.length < 6) throw new Error('新主密码至少 6 个字符');
+    if (newPassword.length < 6) throw new Error(i18n.t('auth.password_min_length'));
     const { mode } = get();
 
     if (mode === 'standalone') {
       const { localAuthBlob, lockoutState } = get();
-      if (!localAuthBlob) throw new Error('未初始化');
+      if (!localAuthBlob) throw new Error(i18n.t('auth.not_initialized'));
       if (isLocked(lockoutState)) {
         const rem = remainingLockoutMs(lockoutState);
-        throw new Error(`账号已锁定，请 ${Math.ceil(rem / 1000)} 秒后重试`);
+        throw new Error(i18n.t('auth.locked_retry', { sec: Math.ceil(rem / 1000) }));
       }
       const result = await unlockLocalAuth(masterPassword, localAuthBlob);
       if (!result.success || !result.masterKey) {
@@ -368,9 +369,11 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
         saveLockoutState(newState);
         set({ lockoutState: newState } as Partial<StoreState>);
         if (isLocked(newState)) {
-          throw new Error(`密码错误次数过多，账号已锁定 ${LOCAL_LOCKOUT_DURATION_MS / 60000} 分钟`);
+          throw new Error(
+            i18n.t('auth.locked_minutes', { min: LOCAL_LOCKOUT_DURATION_MS / 60000 })
+          );
         }
-        throw new Error('当前密码错误');
+        throw new Error(i18n.t('auth.current_password_wrong'));
       }
       const newPwSalt = randomBytes(16);
       const { kek: newKek, authKey: newAuthKey } = await deriveSecretsInWorker(
@@ -396,7 +399,7 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
         '/auth/status'
       );
       salt = status.pwSalt;
-      if (!salt) throw new Error('系统未初始化');
+      if (!salt) throw new Error(i18n.t('auth.system_not_initialized'));
     }
     const pw = await deriveSecretsInWorker(masterPassword, fromBase64(salt));
     const r = await api().post<{
@@ -405,7 +408,7 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
       wrappedMasterKey: Ciphertext;
     }>('/auth/unlock', {
       authKey: toBase64(pw.authKey),
-      deviceName: 'Web 浏览器',
+      deviceName: i18n.t('auth.device_name'),
     });
     const masterKey = await unwrapKey(pw.kek, r.wrappedMasterKey);
     const newPwSalt = randomBytes(16);

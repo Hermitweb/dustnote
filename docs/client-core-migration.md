@@ -1,16 +1,20 @@
 # @dustnote/client-core 迁移指南
 
 > 适用版本：v2.5.5+
-> 更新日期：2026-08-19
+> 更新日期：2026-11-14
 
 ## 迁移状态
 
-| 客户端      | 信封（envelope） | 离线队列 + 同步引擎 | 冲突合并（409 三方） | 冲突裁决 UI |
-| ----------- | ---------------- | ------------------- | -------------------- | ----------- |
-| web         | ✅ 已迁移        | ✅ 已迁移           | ✅ 已迁移            | ✅ 已实现   |
-| mobile (RN) | ✅ 已迁移        | ✅ 已迁移           | ✅ 已迁移            | ✅ 已实现   |
-| miniprogram | ✅ 已迁移        | ✅ 已新增           | ✅ 已迁移            | ✅ 已实现   |
-| desktop     | ✅ 复用 web      | ✅ 复用 web         | ✅ 复用 web          | ✅ 复用 web |
+| 客户端      | 信封（envelope） | 离线队列（OfflineQueue） | 同步引擎（SyncEngine）     | 冲突合并（409 三方） | 冲突裁决 UI |
+| ----------- | ---------------- | ------------------------ | -------------------------- | -------------------- | ----------- |
+| web         | ✅ 已迁移        | ✅ 复用 OfflineQueue     | ❌ 未用（自管 flushQueue） | ✅ 已迁移            | ✅ 已实现   |
+| mobile (RN) | ✅ 已迁移        | ✅ 复用 OfflineQueue     | ✅ 已迁移                  | ✅ 已迁移            | ✅ 已实现   |
+| miniprogram | ✅ 已迁移        | ✅ 复用 OfflineQueue     | ✅ 已迁移                  | ✅ 已迁移            | ✅ 已实现   |
+| desktop     | ✅ 复用 web      | ✅ 复用 web              | ❌ 复用 web（未用）        | ✅ 复用 web          | ✅ 复用 web |
+
+> web 只把「队列存储 + 容量/退避语义」抽到了 client-core，重放编排仍留在
+> `web/src/lib/store-helpers.ts` 的 `flushQueue`（与 zustand store 的
+> loadAll/在线状态耦合）。mobile / miniprogram 才是完整 SyncEngine 迁移。
 
 > 三端冲突处理策略一致：无歧义字段自动合并并静默 re-PATCH；有歧义字段
 > （双方都改）推送到 conflict-store，由全局 ConflictDialog 让用户裁决
@@ -136,9 +140,10 @@ resolveConflict(base, local, server)
 
 删除 mobile store 中本地定义的 `encryptNote` / `decryptNote` / `parseEnvelope` / `NoteCipherEnvelope`，改为从 `@dustnote/client-core` 导入。与 web 1.1 完全相同。
 
-### 步骤 2：离线队列迁移
+### 步骤 2：离线队列迁移（已完成）
 
-mobile 当前的 `src/lib/offline-queue.ts` 使用 AsyncStorage 且缺少指数退避。迁移方式：
+mobile 的 `src/lib/offline-queue.ts` 已改为「AsyncStorage 后端实例化 + 模块函数委托」，
+队列语义、指数退避、409 字段级合并全部由 client-core 的 `OfflineQueue` + `SyncEngine` 提供。实现要点：
 
 ```ts
 // mobile/src/lib/offline-queue.ts（新）
@@ -165,14 +170,14 @@ const queue = new OfflineQueue(new AsyncStorageQueueStorage());
 // 模块函数委托（与旧签名对齐）
 ```
 
-**注意**：mobile 旧队列的 key 是 `dustnote_offline_queue`（下划线），client-core 默认 `dustnote:offline-queue`（冒号）。迁移时需：
+**注意**：mobile 旧队列的 key 是 `dustnote_offline_queue`（下划线），client-core 默认
+`dustnote:offline-queue`（冒号）。实际实现保留旧 key，并在 `load()` 里做旧格式→新格式
+迁移（`queuedAt`/`attempts` → `createdAt`/`retries`），已有 pending 队列无缝继承。
 
-- 要么在 `AsyncStorageQueueStorage` 构造时传入旧 key 保持兼容
-- 要么做一次性迁移：读取旧 key → 写入新 key → 删除旧 key
+### 步骤 3：SyncEngine 迁移（已完成）
 
-### 步骤 3：（可选）SyncEngine 迁移
-
-如果 mobile 的 flushQueue 逻辑与 web 差异较大，可以直接使用 `SyncEngine`：
+mobile 已切换到 `SyncEngine`（见 `src/lib/offline-queue.ts` 的 `engine` 实例），
+重放编排、退避、409 合并都收敛到 client-core，签名保持与旧模块一致：
 
 ```ts
 import { SyncEngine, OfflineQueue, type SyncEngineHooks } from '@dustnote/client-core';
@@ -204,9 +209,9 @@ const engine = new SyncEngine(queue, {
 
 同 web / mobile，从 client-core 导入 `encryptNote` / `decryptNote` / `parseEnvelope`。
 
-### 步骤 2：离线队列（新增）
+### 步骤 2：离线队列（已完成，v2.5.5 新增）
 
-miniprogram 当前**没有离线队列**。可以直接用 client-core 实现：
+miniprogram 已基于 client-core 落地离线队列（`src/lib/offline-queue.ts`）。实现要点：
 
 ```ts
 // miniprogram/src/lib/offline-queue.ts（新增）

@@ -17,6 +17,7 @@ import ConflictDialog from './components/ConflictDialog';
 import { useModeStore } from './lib/mode-store';
 import { useAuthStore } from './state/auth';
 import { flushOfflineQueue } from './lib/offline-queue';
+import { t } from './lib/i18n';
 import './app.scss';
 
 function App({ children }: { children?: ReactNode }) {
@@ -50,7 +51,7 @@ function App({ children }: { children?: ReactNode }) {
     // 全局 JS 错误兜底：防止未捕获异常导致白屏
     Taro.onError((err) => {
       console.error('[DustNote] 全局错误:', err);
-      Taro.showToast({ title: '应用遇到错误，请重试', icon: 'none', duration: 2000 });
+      Taro.showToast({ title: t('app.error_toast'), icon: 'none', duration: 2000 });
     });
 
     // 未处理的 Promise rejection 兜底
@@ -77,12 +78,10 @@ function App({ children }: { children?: ReactNode }) {
         // 曝光上报：告知平台弹窗已展示（官方建议在弹窗渲染后调用）
         resolve({ event: 'exposureAuthorization' });
         Taro.showModal({
-          title: '隐私保护指引',
-          content:
-            '使用文件选择、打开文档等能力前，需阅读并同意《用户隐私保护指引》。' +
-            '你的笔记内容端到端加密，开发者无法读取。',
-          confirmText: '同意',
-          cancelText: '拒绝',
+          title: t('app.privacy_title'),
+          content: t('app.privacy_content'),
+          confirmText: t('app.privacy_agree'),
+          cancelText: t('app.privacy_reject'),
           success: (res) => {
             if (res.confirm) {
               // agree 需带真实被点击的同意按钮 id；showModal 的确认按钮由
@@ -118,7 +117,7 @@ function App({ children }: { children?: ReactNode }) {
       ) {
         try {
           lock();
-          Taro.showToast({ title: '已自动锁定', icon: 'none' });
+          Taro.showToast({ title: t('app.auto_locked'), icon: 'none' });
         } catch {
           /* 忽略 */
         }
@@ -149,8 +148,8 @@ function App({ children }: { children?: ReactNode }) {
       });
       updateManager.onUpdateReady(() => {
         Taro.showModal({
-          title: '更新提示',
-          content: '新版本已准备好，是否重启应用？',
+          title: t('settings.update_ready_title'),
+          content: t('app.update_ready_content'),
           success: (modalRes) => {
             if (modalRes.confirm) {
               updateManager.applyUpdate();
@@ -159,7 +158,7 @@ function App({ children }: { children?: ReactNode }) {
         });
       });
       updateManager.onUpdateFailed(() => {
-        Taro.showToast({ title: '更新下载失败，请稍后重试', icon: 'none' });
+        Taro.showToast({ title: t('settings.update_failed'), icon: 'none' });
       });
     }
   });

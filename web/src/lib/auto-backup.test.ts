@@ -5,6 +5,8 @@ import { describe, it, expect, vi } from 'vitest';
 
 // jsdom 无 indexedDB；为 idb-keyval 装一个最简 in-memory 桩
 const memoryStore = new Map<string, unknown>();
+// auto-backup 只用到 del，但同文件 import 的 diagnostics.ts 会用到 get/set，
+// 桩必须覆盖整个 idb-keyval 模块面，否则 logger.info 触发 unhandled rejection。
 vi.mock('idb-keyval', () => ({
   get: async (k: string) => memoryStore.get(k),
   set: async (k: string, v: unknown) => {
@@ -18,20 +20,9 @@ vi.mock('idb-keyval', () => ({
   },
 }));
 
-import { getLastBackupTime, clearAutoBackups } from './auto-backup';
+import { clearAutoBackups } from './auto-backup';
 
 describe('auto-backup', () => {
-  it('getLastBackupTime: 无历史 → null', async () => {
-    memoryStore.clear();
-    expect(await getLastBackupTime()).toBeNull();
-  });
-
-  it('getLastBackupTime: 写入后读回', async () => {
-    memoryStore.clear();
-    memoryStore.set('dustnote:last-auto-backup', '2026-09-25T00:00:00.000Z');
-    expect(await getLastBackupTime()).toBe('2026-09-25T00:00:00.000Z');
-  });
-
   it('clearAutoBackups 清空两条 key', async () => {
     memoryStore.set('dustnote:auto-backups', { x: 1 });
     memoryStore.set('dustnote:last-auto-backup', '2026-09-25');

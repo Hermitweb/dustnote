@@ -163,7 +163,7 @@ export function StandaloneUnlockScreen() {
 
         <TouchableOpacity
           style={styles.recoverButton}
-          onPress={() => navigation.navigate('StandaloneRecover' as never)}
+          onPress={() => navigation.navigate('StandaloneRecover')}
         >
           <Text style={styles.recoverButtonText}>{t('auth.recover_entry')}</Text>
         </TouchableOpacity>

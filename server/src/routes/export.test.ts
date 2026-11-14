@@ -159,4 +159,18 @@ describe('GET /api/v1/export/backup', () => {
     expect(body.tags).toHaveLength(1);
     expect(body.tags[0].color).toBe('#ff0000');
   });
+
+  it('ciphertext 非法 JSON → 跳过该行且整体仍是合法 JSON', async () => {
+    testDb.exec(`INSERT INTO notes (id, user_id, ciphertext, client_updated_at) VALUES
+      ('${NOTE_ID}', 'u-1', '{"v":1,"a":1}', '2026-01-01T00:00:00Z')`);
+    // 历史脏数据：ciphertext 不是合法 JSON，直接嵌入会让整份备份无法解析
+    testDb.exec(`INSERT INTO notes (id, user_id, ciphertext, client_updated_at) VALUES
+      ('44444444-4444-4444-8444-444444444444', 'u-1', '{not json', '2026-01-02T00:00:00Z')`);
+    const res = await supertest(app()).get('/export/backup');
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.text);
+    expect(body.notes).toHaveLength(1);
+    expect(body.notes[0].id).toBe(NOTE_ID);
+    expect(body.notes[0].ciphertext).toEqual({ v: 1, a: 1 });
+  });
 });

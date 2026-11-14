@@ -63,7 +63,7 @@ export function parseRgb(value: RgbString): Rgb {
   if (nums.length !== 3 || nums.some((n) => !Number.isFinite(n))) {
     throw new Error(`theme-engine: 无法解析颜色 '${value}'`);
   }
-  return nums as unknown as Rgb;
+  return nums as Rgb;
 }
 
 export function fmtRgb(rgb: Rgb): RgbString {
@@ -116,11 +116,11 @@ export function contrastRatio(a: RgbString | Rgb, b: RgbString | Rgb): number {
 function asRgbList(surfaces: RgbString | Rgb | (RgbString | Rgb)[]): Rgb[] {
   const toRgb = (s: RgbString | Rgb): Rgb => (typeof s === 'string' ? parseRgb(s) : s);
   if (Array.isArray(surfaces)) {
-    const first = (surfaces as unknown[])[0] as unknown;
+    const first = surfaces[0];
     if (Array.isArray(first) || typeof first === 'string') {
       return (surfaces as (RgbString | Rgb)[]).map(toRgb);
     }
-    return [surfaces as unknown as Rgb];
+    return [surfaces as Rgb];
   }
   return [toRgb(surfaces)];
 }

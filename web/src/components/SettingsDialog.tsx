@@ -17,7 +17,8 @@ import { toast } from '../lib/toast';
 import { ConfirmDialog } from './ConfirmDialog';
 import { getDeviceId } from '../lib/device';
 import { useModeStore } from '../lib/mode-store';
-import type { AppMode } from '@dustnote/shared';
+import type { AppMode, AutostartApi, UpdaterApi } from '@dustnote/shared';
+import { getWindowBridge } from '@dustnote/shared';
 import { authedFetch } from '../lib/store-helpers';
 import { errorText } from '../lib/error-text';
 import {
@@ -49,42 +50,14 @@ function isTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
-/** 桌面端 autostart API 形状（由 desktop/src/lib/autostart.ts 注册到 window 上） */
-interface AutostartApi {
-  isEnabled: () => Promise<boolean>;
-  enable: () => Promise<void>;
-  disable: () => Promise<void>;
-}
-
 function getAutostartApi(): AutostartApi | null {
   if (!isTauri()) return null;
-  if (typeof window === 'undefined') return null;
-  const api = (window as unknown as Record<string, unknown>).__DUSTNOTE_AUTOSTART__;
-  return (api as AutostartApi) ?? null;
-}
-
-/** 桌面端 Velopack 更新 API（由 desktop/src/lib/updater.ts 注册到 window 上） */
-interface UpdateCheckResult {
-  updateAvailable: boolean;
-  targetVersion: string | null;
-  currentVersion: string;
-  isDowngrade: boolean;
-}
-
-interface UpdaterApi {
-  checkForUpdates: () => Promise<UpdateCheckResult>;
-  downloadUpdates: () => Promise<boolean>;
-  applyAndRestart: () => Promise<void>;
-  getPendingUpdate: () => Promise<string | null>;
-  getCurrentVersion: () => Promise<string>;
-  onDownloadProgress: (cb: (pct: number) => void) => Promise<() => void>;
+  return getWindowBridge().__DUSTNOTE_AUTOSTART__ ?? null;
 }
 
 function getUpdaterApi(): UpdaterApi | null {
   if (!isTauri()) return null;
-  if (typeof window === 'undefined') return null;
-  const api = (window as unknown as Record<string, unknown>).__DUSTNOTE_UPDATER__;
-  return (api as UpdaterApi) ?? null;
+  return getWindowBridge().__DUSTNOTE_UPDATER__ ?? null;
 }
 
 /**
@@ -890,11 +863,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                     } catch {
                       /* ignore */
                     }
-                    const api = (
-                      window as unknown as {
-                        __dustnoteSetContentProtected?: (v: boolean) => void;
-                      }
-                    ).__dustnoteSetContentProtected;
+                    const api = getWindowBridge().__dustnoteSetContentProtected;
                     // 语义:set_content_protected(true)=防护开启=禁止截屏
                     api?.(!next);
                   }}

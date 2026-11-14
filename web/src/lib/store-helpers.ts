@@ -9,7 +9,9 @@ import { ApiClient, ApiException, hkdf } from '@dustnote/shared';
 import type { NoteRow, NotePlaintext } from './store-types';
 import { getDeviceId } from './device';
 import { useModeStore } from './mode-store';
-import { enqueue, type QueuedOp } from './offline-queue';
+import { enqueue, OfflineQueueFullError, type QueuedOp } from './offline-queue';
+import { toast } from './toast';
+import { errorText } from './error-text';
 import type { ConflictContext } from '@dustnote/client-core';
 
 const API_BASE = '/api/v1';
@@ -191,7 +193,18 @@ export async function runOrEnqueue(
     return true;
   } catch (err) {
     if (isTransientNetworkError(err)) {
-      await enqueue(op);
+      try {
+        await enqueue(op);
+      } catch (enqueueErr) {
+        // 队列容量到顶：这不是网络问题,不能当作"已入队"糊弄过去,明确提示。
+        // 这里**吞掉**而不是上抛：web 的写路径（Editor 防抖/快捷键）多为
+        // `void updateNote(...)`，上抛会变成未处理 rejection；调用方仍以
+        // `ok=false` 进入离线态,不会误以为同步已完成。
+        if (enqueueErr instanceof OfflineQueueFullError) {
+          toast.error(errorText(enqueueErr));
+        }
+        return false;
+      }
       await refreshPendingCount();
       return false;
     }

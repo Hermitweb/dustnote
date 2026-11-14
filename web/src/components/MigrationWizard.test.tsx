@@ -197,6 +197,9 @@ describe('MigrationWizard', () => {
     expect(mockSetServerUrl).toHaveBeenCalledWith('https://example.com');
     expect(mockInitialize).toHaveBeenCalled();
     expect(mockToastSuccess).toHaveBeenCalledWith('migration.import_done');
+    // 组件在导入成功后安排了一次 location.reload（800ms）。等它在本用例内触发，
+    // 否则计时器可能在 jsdom 环境拆除后点火 → "location is not defined" 让整套件抖动。
+    await new Promise((r) => setTimeout(r, 850));
   });
 
   it('导入 magic 不匹配 → 错误 toast', async () => {
@@ -260,5 +263,7 @@ describe('MigrationWizard', () => {
     await new Promise((r) => setTimeout(r, 50));
     // 验证 file input value 被清空（防止再次触发）
     expect(fileInput.value).toBe('');
+    // 同上：吞掉导入成功后的 reload 计时器，避免跨环境点火。
+    await new Promise((r) => setTimeout(r, 850));
   });
 });

@@ -10,10 +10,10 @@
 | `crypto-backend.ts`                 | 加密后端接口：Web 用 WebCrypto，移动用原生 quick-crypto，测试用 @noble 纯 JS |
 | `envelope.ts`                       | 密文信封的组装/拆解（含 AAD 与版本前缀）                                     |
 | `mode-store.ts`                     | 单机 / 联机模式状态与迁移入口                                                |
-| `remote-repository.ts`              | 联机仓库：API + 离线队列 + 冲突检测                                          |
+| `remote-repository.ts`              | 联机仓库：密文行 CRUD 的 API 封装（不含队列/冲突，编排在各端）               |
 | `offline-queue.ts`                  | 断网期间的写队列，恢复后按序重放                                             |
 | `conflict.ts` / `conflict-store.ts` | 版本冲突的三方合并与待处理队列                                               |
-| `sync-engine.ts`                    | WebSocket 增量同步编排（<1s 推送）                                           |
+| `sync-engine.ts`                    | 离线队列重放编排：串行重放 / 指数退避 / 409 合并（非 WebSocket 推送）        |
 | `device-id.ts`                      | 稳定设备标识（服务端按它做设备管理）                                         |
 | `i18n-runtime.ts`                   | 词典运行时装配（三端词典结构一致，内容各自维护）                             |
 

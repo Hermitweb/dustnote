@@ -382,6 +382,13 @@ sudo journalctl -u dustnote -f
 | `RECOMMENDED_CLIENT_VERSION` | 与 `package.json` 一致         | 推荐客户端版本（低于此版本将提示升级）                               |
 | `FORCE_UPDATE_VERSION`       | （空）                         | 强制升级版本（设置后低于此版本的客户端必须升级才能使用）             |
 | `EOL_DATE_FOR_V0`            | （空）                         | 旧 MAJOR 版本客户端 EOL 日期                                         |
+| `BACKUP_INTERVAL_HOURS`      | `24`                           | 自动备份间隔（小时）；非正整数会在启动时报错                         |
+| `TRASH_RETENTION_DAYS`       | `30`                           | 回收站保留天数，超期物理永久删除                                     |
+| `SHARE_RETENTION_DAYS`       | `30`                           | 失效 / 吊销分享的密文保留天数                                        |
+| `AUDIT_RETENTION_DAYS`       | `180`                          | 审计日志保留天数，到期物理删除                                       |
+| `CLEANUP_INTERVAL_MINUTES`   | `60`                           | 回收站 / 审计日志定期清理间隔（分钟）                                |
+| `DIAGNOSTICS_RETENTION_DAYS` | `30`                           | 诊断上报保留天数                                                     |
+| `DIAGNOSTICS_MAX_ROWS`       | `2000`                         | 诊断上报最大行数，超出即就地修剪                                     |
 | `DOMAIN`                     | `localhost`                    | 仅 TLS 模式：Caddy 反向代理域名                                      |
 
 > ⚠️ **安全提示**：

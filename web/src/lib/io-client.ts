@@ -3,6 +3,7 @@
  * 全部在浏览器端完成解密/打包，不向服务端泄露明文
  */
 
+import i18n from './i18n';
 import type { NotePlaintext } from './store';
 
 /** 把 File 读取为 ArrayBuffer */
@@ -10,7 +11,8 @@ export function readFileAsArrayBuffer(file: File): Promise<ArrayBuffer> {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(r.result as ArrayBuffer);
-    r.onerror = () => reject(new Error(`读取文件失败：${file.name}`));
+    r.onerror = () =>
+      reject(new Error(i18n.t('import_export.read_file_failed', { name: file.name })));
     r.readAsArrayBuffer(file);
   });
 }
@@ -24,7 +26,7 @@ function parseTxt(name: string, _buf: ArrayBuffer): NotePlaintext {
   return {
     title,
     content: text,
-    tags: ['导入'],
+    tags: [i18n.t('import_export.tag_imported')],
   };
 }
 
@@ -37,7 +39,7 @@ function parseMd(name: string, _buf: ArrayBuffer): NotePlaintext {
   return {
     title: title.slice(0, 80),
     content: text,
-    tags: ['导入', 'markdown'],
+    tags: [i18n.t('import_export.tag_imported'), 'markdown'],
   };
 }
 
@@ -55,7 +57,7 @@ async function parseDocx(name: string, buf: ArrayBuffer): Promise<NotePlaintext>
     // Vite 会把动态 import 拆成独立 chunk
     mammoth = await import('mammoth');
   } catch (e) {
-    throw new Error('加载 .docx 解析器失败：请确认已安装 mammoth（pnpm add mammoth）');
+    throw new Error(i18n.t('import_export.docx_loader_failed'));
   }
   const { value: text } = await mammoth.extractRawText({ arrayBuffer: buf });
   const trimmed = text.trim();
@@ -63,7 +65,7 @@ async function parseDocx(name: string, buf: ArrayBuffer): Promise<NotePlaintext>
     return {
       title: name.replace(/\.docx$/i, ''),
       content: '',
-      tags: ['导入', 'docx'],
+      tags: [i18n.t('import_export.tag_imported'), 'docx'],
     };
   }
   // 首段非空作为标题
@@ -71,7 +73,7 @@ async function parseDocx(name: string, buf: ArrayBuffer): Promise<NotePlaintext>
   return {
     title: firstPara.slice(0, 80) || name.replace(/\.docx$/i, ''),
     content: trimmed,
-    tags: ['导入', 'docx'],
+    tags: [i18n.t('import_export.tag_imported'), 'docx'],
   };
 }
 
@@ -92,7 +94,7 @@ export async function parseNoteFile(file: File): Promise<NotePlaintext> {
   if (format === 'txt') return parseTxt(file.name, buf);
   if (format === 'md') return parseMd(file.name, buf);
   if (format === 'docx') return parseDocx(file.name, buf);
-  throw new Error(`不支持的文件格式：${file.name}`);
+  throw new Error(i18n.t('import_export.unsupported_format', { name: file.name }));
 }
 
 /** 导出为 Markdown */

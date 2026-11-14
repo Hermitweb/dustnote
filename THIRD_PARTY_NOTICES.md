@@ -4,22 +4,22 @@
 > 分发 DustNote（含桌面/移动/小程序打包）时，须随附本文件以履行上游
 > MIT / BSD / Apache-2.0 / OFL 等许可的版权与声明保留义务。
 
-- 已扫描包总数（去重）：1857
-- 生成时间：2026-09-19T14:50:33.391Z
+- 已扫描包总数（去重）：1869
+- 生成时间：2026-11-14T03:21:06.282Z
 
 ## 许可类型分布
 
 | 许可证                                                                               | 包数 |
 | ------------------------------------------------------------------------------------ | ---- |
-| MIT                                                                                  | 1584 |
-| Apache-2.0                                                                           | 85   |
-| ISC                                                                                  | 68   |
+| MIT                                                                                  | 1591 |
+| Apache-2.0                                                                           | 86   |
+| ISC                                                                                  | 71   |
 | BSD-3-Clause                                                                         | 39   |
 | BSD-2-Clause                                                                         | 33   |
 | MIT OR Apache-2.0                                                                    | 7    |
+| UNKNOWN                                                                              | 4    |
 | MPL-2.0                                                                              | 4    |
 | BlueOak-1.0.0                                                                        | 4    |
-| UNKNOWN                                                                              | 3    |
 | Apache-2.0 OR MIT                                                                    | 3    |
 | Unlicense                                                                            | 3    |
 | (MIT OR Apache-2.0)                                                                  | 2    |
@@ -228,8 +228,9 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | @commitlint/types                                                             | 19.8.1                              | MIT                                                                                  |
 | @craftzdog/react-native-buffer                                                | 6.1.2                               | MIT                                                                                  |
 | @devexpress/error-stack-parser                                                | 2.0.6                               | MIT                                                                                  |
-| @dustnote/client-core                                                         | 2.5.40                              | UNKNOWN                                                                              |
-| @dustnote/shared                                                              | 2.5.40                              | UNKNOWN                                                                              |
+| @dustnote/client-core                                                         | 2.5.54                              | UNKNOWN                                                                              |
+| @dustnote/shared                                                              | 2.5.54                              | UNKNOWN                                                                              |
+| @dustnote/web                                                                 | 2.5.54                              | UNKNOWN                                                                              |
 | @esbuild/win32-x64                                                            | 0.25.12                             | MIT                                                                                  |
 | @eslint-community/eslint-utils                                                | 4.9.1                               | MIT                                                                                  |
 | @eslint-community/regexpp                                                     | 4.12.2                              | MIT                                                                                  |
@@ -327,6 +328,7 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | @pmmmwh/react-refresh-webpack-plugin                                          | 0.5.17                              | MIT                                                                                  |
 | @react-native-async-storage/async-storage                                     | 1.24.0                              | MIT                                                                                  |
 | @react-native-clipboard/clipboard                                             | 1.16.3                              | MIT                                                                                  |
+| @react-native-community/blur                                                  | 4.4.1                               | MIT                                                                                  |
 | @react-native-community/cli                                                   | 13.6.6                              | MIT                                                                                  |
 | @react-native-community/cli-clean                                             | 13.6.6                              | MIT                                                                                  |
 | @react-native-community/cli-config                                            | 13.6.6                              | MIT                                                                                  |
@@ -363,8 +365,8 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | @react-navigation/routers                                                     | 6.1.9                               | MIT                                                                                  |
 | @rnx-kit/chromium-edge-launcher                                               | 1.0.0                               | Apache-2.0                                                                           |
 | @rolldown/pluginutils                                                         | 1.0.0-beta.27                       | MIT                                                                                  |
-| @rollup/rollup-win32-x64-gnu                                                  | 4.62.2                              | MIT                                                                                  |
-| @rollup/rollup-win32-x64-msvc                                                 | 4.62.2                              | MIT                                                                                  |
+| @rollup/rollup-win32-x64-gnu                                                  | 4.64.8                              | MIT                                                                                  |
+| @rollup/rollup-win32-x64-msvc                                                 | 4.64.8                              | MIT                                                                                  |
 | @sentry/browser                                                               | 10.68.0                             | MIT                                                                                  |
 | @sentry/browser-utils                                                         | 10.68.0                             | MIT                                                                                  |
 | @sentry/conventions                                                           | 0.16.0                              | MIT                                                                                  |
@@ -380,7 +382,6 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | @sideway/address                                                              | 4.1.5                               | BSD-3-Clause                                                                         |
 | @sideway/formula                                                              | 3.0.1                               | BSD-3-Clause                                                                         |
 | @sideway/pinpoint                                                             | 2.0.0                               | BSD-3-Clause                                                                         |
-| @simplewebauthn/browser                                                       | 13.3.0                              | MIT                                                                                  |
 | @sinclair/typebox                                                             | 0.27.10                             | MIT                                                                                  |
 | @sindresorhus/is                                                              | 0.7.0                               | MIT                                                                                  |
 | @sinonjs/commons                                                              | 3.0.1                               | BSD-3-Clause                                                                         |
@@ -598,7 +599,7 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | acorn-walk                                                                    | 8.3.5                               | MIT                                                                                  |
 | address                                                                       | 1.2.2                               | MIT                                                                                  |
 | adjust-sourcemap-loader                                                       | 4.0.0                               | MIT                                                                                  |
-| adm-zip                                                                       | 0.6.0                               | MIT                                                                                  |
+| adm-zip                                                                       | 0.6.1                               | MIT                                                                                  |
 | agent-base                                                                    | 6.0.2                               | MIT                                                                                  |
 | ajv                                                                           | 8.20.0                              | MIT                                                                                  |
 | ajv-formats                                                                   | 2.1.1                               | MIT                                                                                  |
@@ -651,7 +652,7 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | available-typed-arrays                                                        | 1.0.7                               | MIT                                                                                  |
 | aws-sign2                                                                     | 0.7.0                               | Apache-2.0                                                                           |
 | aws4                                                                          | 1.13.2                              | MIT                                                                                  |
-| axios                                                                         | 1.18.1                              | MIT                                                                                  |
+| axios                                                                         | 1.20.0                              | MIT                                                                                  |
 | babel-core                                                                    | 7.0.0-bridge.0                      | MIT                                                                                  |
 | babel-helper-evaluate-path                                                    | 0.5.0                               | MIT                                                                                  |
 | babel-helper-mark-eval-scopes                                                 | 0.4.3                               | MIT                                                                                  |
@@ -762,7 +763,7 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | compare-func                                                                  | 2.0.0                               | MIT                                                                                  |
 | component-emitter                                                             | 1.3.1                               | MIT                                                                                  |
 | compressible                                                                  | 2.0.18                              | MIT                                                                                  |
-| compression                                                                   | 1.8.1                               | MIT                                                                                  |
+| compression                                                                   | 1.8.2                               | MIT                                                                                  |
 | concat-map                                                                    | 0.0.1                               | MIT                                                                                  |
 | config-chain                                                                  | 1.1.13                              | [object Object]                                                                      |
 | configstore                                                                   | 5.0.1                               | BSD-2-Clause                                                                         |
@@ -853,6 +854,7 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | detect-libc                                                                   | 2.1.2                               | Apache-2.0                                                                           |
 | detect-newline                                                                | 3.1.0                               | MIT                                                                                  |
 | detect-node                                                                   | 2.1.0                               | MIT                                                                                  |
+| detect-node-es                                                                | 1.1.0                               | MIT                                                                                  |
 | detect-port                                                                   | 1.6.1                               | MIT                                                                                  |
 | devlop                                                                        | 1.1.0                               | MIT                                                                                  |
 | dezalgo                                                                       | 1.0.4                               | ISC                                                                                  |
@@ -957,6 +959,7 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | extend                                                                        | 3.0.2                               | MIT                                                                                  |
 | external-editor                                                               | 3.1.0                               | MIT                                                                                  |
 | extsprintf                                                                    | 1.3.0                               | MIT                                                                                  |
+| fake-indexeddb                                                                | 6.2.5                               | Apache-2.0                                                                           |
 | fast-base64-decode                                                            | 1.0.0                               | MIT                                                                                  |
 | fast-copy                                                                     | 3.0.2                               | MIT                                                                                  |
 | fast-deep-equal                                                               | 3.1.3                               | MIT                                                                                  |
@@ -996,6 +999,7 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | flow-enums-runtime                                                            | 0.0.6                               | MIT                                                                                  |
 | flow-estree                                                                   | 0.321.0                             | MIT                                                                                  |
 | flow-parser                                                                   | 0.321.0                             | MIT                                                                                  |
+| focus-lock                                                                    | 1.3.6                               | MIT                                                                                  |
 | follow-redirects                                                              | 1.16.0                              | MIT                                                                                  |
 | for-each                                                                      | 0.3.5                               | MIT                                                                                  |
 | foreground-child                                                              | 3.3.1                               | ISC                                                                                  |
@@ -1219,10 +1223,10 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | jest-watcher                                                                  | 29.7.0                              | MIT                                                                                  |
 | jest-worker                                                                   | 27.5.1                              | MIT                                                                                  |
 | jiti                                                                          | 2.6.1                               | MIT                                                                                  |
-| joi                                                                           | 17.13.4                             | BSD-3-Clause                                                                         |
+| joi                                                                           | 17.13.8                             | BSD-3-Clause                                                                         |
 | joycon                                                                        | 3.1.1                               | MIT                                                                                  |
 | js-tokens                                                                     | 10.0.0                              | MIT                                                                                  |
-| js-yaml                                                                       | 3.15.2                              | MIT                                                                                  |
+| js-yaml                                                                       | 4.3.2                               | MIT                                                                                  |
 | jsbn                                                                          | 0.1.1                               | MIT                                                                                  |
 | jsc-android                                                                   | 250231.0.0                          | BSD-2-Clause                                                                         |
 | jsc-safe-url                                                                  | 0.2.4                               | 0BSD                                                                                 |
@@ -1293,6 +1297,9 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | lowercase-keys                                                                | 1.0.0                               | MIT                                                                                  |
 | lowlight                                                                      | 3.3.0                               | MIT                                                                                  |
 | lru-cache                                                                     | 5.1.1                               | ISC                                                                                  |
+| lucide                                                                        | 0.554.0                             | ISC                                                                                  |
+| lucide-react                                                                  | 0.554.0                             | ISC                                                                                  |
+| lucide-react-native                                                           | 0.554.0                             | ISC                                                                                  |
 | lz-string                                                                     | 1.5.0                               | MIT                                                                                  |
 | magic-string                                                                  | 0.30.21                             | MIT                                                                                  |
 | magicast                                                                      | 0.3.5                               | MIT                                                                                  |
@@ -1542,7 +1549,7 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | prosemirror-transform                                                         | 1.12.0                              | MIT                                                                                  |
 | prosemirror-view                                                              | 1.42.3                              | MIT                                                                                  |
 | proto-list                                                                    | 1.2.4                               | ISC                                                                                  |
-| proxy-addr                                                                    | 2.0.7                               | MIT                                                                                  |
+| proxy-addr                                                                    | 2.0.8                               | MIT                                                                                  |
 | proxy-from-env                                                                | 2.1.0                               | MIT                                                                                  |
 | prr                                                                           | 1.0.1                               | MIT                                                                                  |
 | pseudomap                                                                     | 1.0.2                               | ISC                                                                                  |
@@ -1566,8 +1573,10 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | rc                                                                            | 1.2.8                               | (BSD-2-Clause OR MIT OR Apache-2.0)                                                  |
 | rc-config-loader                                                              | 4.1.4                               | MIT                                                                                  |
 | react                                                                         | 18.3.1                              | MIT                                                                                  |
+| react-clientside-effect                                                       | 1.2.8                               | MIT                                                                                  |
 | react-devtools-core                                                           | 5.3.2                               | MIT                                                                                  |
 | react-dom                                                                     | 18.2.0                              | MIT                                                                                  |
+| react-focus-lock                                                              | 2.13.7                              | MIT                                                                                  |
 | react-freeze                                                                  | 1.0.4                               | MIT                                                                                  |
 | react-i18next                                                                 | 14.1.3                              | MIT                                                                                  |
 | react-is                                                                      | 17.0.2                              | MIT                                                                                  |
@@ -1577,6 +1586,7 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | react-native-fs                                                               | 2.20.0                              | MIT                                                                                  |
 | react-native-get-random-values                                                | 1.11.0                              | MIT                                                                                  |
 | react-native-keychain                                                         | 8.2.0                               | MIT                                                                                  |
+| react-native-linear-gradient                                                  | 2.8.3                               | MIT                                                                                  |
 | react-native-quick-base64                                                     | 3.0.1                               | MIT                                                                                  |
 | react-native-quick-crypto                                                     | 0.7.17                              | MIT                                                                                  |
 | react-native-safe-area-context                                                | 4.14.1                              | MIT                                                                                  |
@@ -1633,7 +1643,7 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | reusify                                                                       | 1.1.0                               | MIT                                                                                  |
 | rfdc                                                                          | 1.4.1                               | MIT                                                                                  |
 | rimraf                                                                        | 2.7.1                               | ISC                                                                                  |
-| rollup                                                                        | 4.62.2                              | MIT                                                                                  |
+| rollup                                                                        | 4.64.8                              | MIT                                                                                  |
 | rope-sequence                                                                 | 1.3.4                               | MIT                                                                                  |
 | rrweb-cssom                                                                   | 0.6.0                               | MIT                                                                                  |
 | run-applescript                                                               | 7.1.0                               | MIT                                                                                  |
@@ -1677,7 +1687,7 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | shallow-clone                                                                 | 3.0.1                               | MIT                                                                                  |
 | shebang-command                                                               | 2.0.0                               | MIT                                                                                  |
 | shebang-regex                                                                 | 3.0.0                               | MIT                                                                                  |
-| shell-quote                                                                   | 1.9.0                               | MIT                                                                                  |
+| shell-quote                                                                   | 1.11.0                              | MIT                                                                                  |
 | side-channel                                                                  | 1.1.1                               | MIT                                                                                  |
 | side-channel-list                                                             | 1.0.1                               | MIT                                                                                  |
 | side-channel-map                                                              | 1.0.1                               | MIT                                                                                  |
@@ -1698,7 +1708,7 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | sort-keys-length                                                              | 1.0.1                               | MIT                                                                                  |
 | source-list-map                                                               | 2.0.1                               | MIT                                                                                  |
 | source-map                                                                    | 0.7.6                               | BSD-3-Clause                                                                         |
-| source-map-js                                                                 | 1.2.1                               | BSD-3-Clause                                                                         |
+| source-map-js                                                                 | 1.2.2                               | BSD-3-Clause                                                                         |
 | source-map-resolve                                                            | 0.6.0                               | MIT                                                                                  |
 | source-map-support                                                            | 0.5.13                              | MIT                                                                                  |
 | spdx-correct                                                                  | 3.2.0                               | Apache-2.0                                                                           |
@@ -1781,7 +1791,7 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | tinybench                                                                     | 2.9.0                               | MIT                                                                                  |
 | tinyexec                                                                      | 1.3.1                               | MIT                                                                                  |
 | tinyglobby                                                                    | 0.2.17                              | MIT                                                                                  |
-| tinypool                                                                      | 1.1.1                               | MIT                                                                                  |
+| tinypool                                                                      | 2.1.2                               | MIT                                                                                  |
 | tinyrainbow                                                                   | 2.0.0                               | MIT                                                                                  |
 | tinyspy                                                                       | 4.0.4                               | MIT                                                                                  |
 | tmp                                                                           | 0.2.7                               | MIT                                                                                  |
@@ -1840,14 +1850,16 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | url-parse                                                                     | 1.5.10                              | MIT                                                                                  |
 | url-parse-lax                                                                 | 3.0.0                               | MIT                                                                                  |
 | url-to-options                                                                | 1.0.1                               | MIT                                                                                  |
+| use-callback-ref                                                              | 1.3.3                               | MIT                                                                                  |
 | use-latest-callback                                                           | 0.2.6                               | MIT                                                                                  |
+| use-sidecar                                                                   | 1.1.3                               | MIT                                                                                  |
 | use-sync-external-store                                                       | 1.6.0                               | MIT                                                                                  |
 | utf8                                                                          | 3.0.0                               | MIT                                                                                  |
 | util                                                                          | 0.12.5                              | MIT                                                                                  |
 | util-deprecate                                                                | 1.0.2                               | MIT                                                                                  |
 | utila                                                                         | 0.4.0                               | MIT                                                                                  |
 | utils-merge                                                                   | 1.0.1                               | MIT                                                                                  |
-| uuid                                                                          | 3.4.0                               | MIT                                                                                  |
+| uuid                                                                          | 11.1.1                              | MIT                                                                                  |
 | v8-to-istanbul                                                                | 9.3.0                               | ISC                                                                                  |
 | validate-npm-package-license                                                  | 3.0.4                               | Apache-2.0                                                                           |
 | validate-npm-package-name                                                     | 5.0.1                               | ISC                                                                                  |
@@ -1857,7 +1869,7 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | vite-node                                                                     | 3.2.4                               | MIT                                                                                  |
 | vitest                                                                        | 3.2.7                               | MIT                                                                                  |
 | vlq                                                                           | 1.0.1                               | MIT                                                                                  |
-| vm2                                                                           | 3.11.6                              | MIT                                                                                  |
+| vm2                                                                           | 3.12.2                              | MIT                                                                                  |
 | void-elements                                                                 | 3.1.0                               | MIT                                                                                  |
 | vue-hot-reload-api                                                            | 2.3.4                               | MIT                                                                                  |
 | vue-loader                                                                    | 15.11.1                             | MIT                                                                                  |

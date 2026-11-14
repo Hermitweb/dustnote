@@ -135,15 +135,18 @@ export function installGlobalErrorHandler(): void {
 }
 
 function deviceInfo(): { deviceModel?: string; osVersion?: string } {
-  const c = (
-    Platform as unknown as {
-      constants?: { Brand?: string; Model?: string; Release?: string; apiLevel?: number };
-    }
-  ).constants;
-  if (!c) return {};
+  // RN 类型在 iOS 侧不含 android 专属字段，无法整体断言；走 unknown + 逐字段
+  // 校验，既免掉 as unknown as，也防非字符串字段外泄进上报 payload
+  const c: unknown = Platform.constants;
+  if (typeof c !== 'object' || c === null) return {};
+  const rec = c as Record<string, unknown>;
+  const brand = typeof rec.Brand === 'string' ? rec.Brand : undefined;
+  const model = typeof rec.Model === 'string' ? rec.Model : undefined;
+  const release = typeof rec.Release === 'string' ? rec.Release : undefined;
+  const apiLevel = typeof rec.apiLevel === 'number' ? rec.apiLevel : undefined;
   return {
-    deviceModel: [c.Brand, c.Model].filter(Boolean).join(' ') || undefined,
-    osVersion: c.Release ?? (c.apiLevel != null ? `API ${c.apiLevel}` : undefined),
+    deviceModel: [brand, model].filter(Boolean).join(' ') || undefined,
+    osVersion: release ?? (apiLevel != null ? `API ${apiLevel}` : undefined),
   };
 }
 

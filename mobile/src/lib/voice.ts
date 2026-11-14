@@ -5,6 +5,7 @@
  * 真机需要麦克风权限(Android 由库 manifest 合并,首次使用时系统弹窗)。
  */
 import Voice from '@react-native-voice/voice';
+import i18n from './i18n';
 
 export interface VoiceHandlers {
   onPartial: (text: string) => void;
@@ -43,7 +44,9 @@ export async function startVoice(h: VoiceHandlers): Promise<boolean> {
     }) => {
       active = false;
       // error-text-scope: payload  // RN 语音库错误原文（network/permission 枚举类），非服务端异常
-      handlers?.onError(e?.message || e?.error?.message || e?.error?.code || '语音识别失败');
+      handlers?.onError(
+        e?.message || e?.error?.message || e?.error?.code || i18n.t('editor.voice_error')
+      );
       // 错误路径不保证再发 END:确保监听态复位(审计 M3)
       handlers?.onEnd();
     };

@@ -46,6 +46,9 @@ void i18n.use(initReactI18next).init({
   lng: DEFAULT_LANGUAGE,
   fallbackLng: FALLBACK_LANGUAGE,
   interpolation: { escapeValue: false },
+  // 无 backend 插件：关掉 initImmediate，init 同步完成。
+  // 否则 lib 层（store/模板/语音）在 import 后立刻 t() 会拿回 key 名。
+  initImmediate: false,
   // 返回 key 本身而非空串，便于发现漏译
   returnNull: false,
 });

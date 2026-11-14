@@ -67,6 +67,13 @@ export interface FlushSummary {
    * 「同步受限」,不要把它当成同步完成。
    */
   rateLimited?: boolean;
+  /**
+   * C-H（与 web flushQueue 的 authHalt 对齐）：本轮因 401/403 中止——
+   * 队列**完整保留**,未消耗任何重试预算。401/403 是账号级状态而非 op 级缺陷,
+   * 解锁/重新登录后的下一次 flush 自然重放。此前这类 op 被当作普通 4xx
+   * 静默删除,移动端/小程序会无声丢编辑。
+   */
+  authHalt?: boolean;
 }
 
 /** 默认错误分类：识别 web ApiException({err:{status,data}}) 与 TypeError */
@@ -100,16 +107,22 @@ export class SyncEngine {
    *
    * - 重入守卫：并发触发（online 事件 + 手动同步）只跑一次
    * - 409：调用 onConflict（若有）后移除 op，避免死循环
+   * - 401/403：鉴权失效——中止本轮,队列完整保留且不消耗重试预算（C-H）
    * - 429：写限流——中止本轮,队列完整保留且不消耗重试预算（M3）
-   * - 其余 4xx：客户端错误,不可恢复,移除 op
+   * - 其余 4xx：op 级永久失败（目标不存在/请求体坏）——告警后移除
    * - 5xx：bumpRetries + 指数退避后继续下一条
    * - 网络不可达（TypeError）：停止重放，保留剩余 op
-   * - 未知错误：丢弃 op，避免阻塞队列
+   * - 未知错误：走有界重试（与 5xx 同款）,最坏 MAX_RETRIES 轮后放弃并留日志
    */
   async flush(): Promise<FlushSummary> {
     // 重入守卫：并发触发会 peek 到同一批 op 并重复执行
     if (this.inFlight) {
-      return { hadConflict: false, remaining: await this.queue.size(), rateLimited: false };
+      return {
+        hadConflict: false,
+        remaining: await this.queue.size(),
+        rateLimited: false,
+        authHalt: false,
+      };
     }
     this.inFlight = true;
     const classify = this.hooks.classifyError ?? defaultClassifyError;
@@ -117,13 +130,19 @@ export class SyncEngine {
     try {
       const ops = await this.queue.peekAll();
       if (ops.length === 0) {
-        const summary: FlushSummary = { hadConflict: false, remaining: 0, rateLimited: false };
+        const summary: FlushSummary = {
+          hadConflict: false,
+          remaining: 0,
+          rateLimited: false,
+          authHalt: false,
+        };
         this.hooks.onFlushed?.(summary);
         return summary;
       }
 
       let hadConflict = false;
       let rateLimited = false;
+      let authHalt = false;
       for (const op of ops) {
         try {
           await this.hooks.replayOp(op);
@@ -143,6 +162,13 @@ export class SyncEngine {
             }
             await this.queue.remove(op.id);
             hadConflict = true;
+          } else if (status === 401 || status === 403) {
+            // C-H：401/403 是**账号级**状态而非 op 级缺陷。与 web flushQueue
+            // 的 authHalt 语义一致——不消耗重试预算、中止本轮、队列完整保留,
+            // 解锁/重新登录后的下一次 flush 自然重放。此前落入「其他 4xx」
+            // 被静默删除,与注释「保留待解锁后重放,不丢数据」自相矛盾。
+            authHalt = true;
+            break;
           } else if (status === 429) {
             // M3：写限流**不消耗重试预算**——此前 bumpRetries 到阈值后 op 被
             // 静默永久删除（审计 C1 的同类问题只是被推迟），且删除后
@@ -152,7 +178,9 @@ export class SyncEngine {
             rateLimited = true;
             break;
           } else if (status !== undefined && status >= 400 && status < 500) {
-            // 其他 4xx 客户端错误：不可恢复，丢弃
+            // 其余 4xx（400/404/422…）：op 级永久失败（目标不存在/请求体坏）。
+            // 保留 bumpRetries 的有界放弃路径,但不再无日志静默删除。
+            console.warn('[sync] dropping op on client error', op.path, op.method, status);
             await this.queue.remove(op.id);
             hadConflict = true;
           } else if (status !== undefined && status >= 500) {
@@ -164,14 +192,18 @@ export class SyncEngine {
             // 网络不可达（TypeError）：停止重放，保留剩余
             break;
           } else {
-            // 未知错误：丢弃避免阻塞
-            await this.queue.remove(op.id);
+            // 未知错误：不再静默 remove（丢数据风险）。走与 5xx 相同的有界重试
+            // 路径——最坏 MAX_RETRIES 轮后放弃,且有日志可查。
+            console.warn('[sync] unknown error replaying op', op.path, op.method, err);
+            await this.queue.bumpRetries(op.id);
+            const delay = await this.queue.getRetryDelayForOp(op.id);
+            if (delay > 0) await sleep(delay);
           }
         }
       }
 
       const remaining = await this.queue.size();
-      const summary: FlushSummary = { hadConflict, remaining, rateLimited };
+      const summary: FlushSummary = { hadConflict, remaining, rateLimited, authHalt };
       this.hooks.onFlushed?.(summary);
       return summary;
     } finally {

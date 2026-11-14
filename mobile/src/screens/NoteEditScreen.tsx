@@ -37,13 +37,13 @@ import {
   randomBytes,
   wrapKey,
   toBase64Url,
-  fillTemplatePlaceholders,
   PRESET_TEMPLATES,
   noteAad,
   type Ciphertext,
   type NoteRow,
   type NoteVersionMeta,
   type Folder,
+  type Template,
   formatDateTimeStamp,
 } from '@dustnote/shared';
 import { useAuthStore } from '../state/auth';
@@ -53,6 +53,7 @@ import { createRepository } from '../lib/repository';
 import { MarkdownView } from '../components/MarkdownView';
 import { enqueueOffline, flushOfflineQueue, isNetworkError } from '../lib/offline-queue';
 import { parseEnvelope } from '../lib/envelope';
+import { loadTemplates, resolveTemplateContent } from '../lib/templates';
 import { useColors } from '../theme';
 import { SlashCommandMenu } from '../components/SlashCommandMenu';
 import { filterSlashCommands, resolveSlashCommand } from '../lib/slash-commands';
@@ -95,6 +96,8 @@ export function NoteEditScreen() {
   // 模板选择 Modal
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
+  // 预设 + 联机自定义模板（M5：此前只用内置预设，web 创建的自定义模板不可见）
+  const [templates, setTemplates] = useState<Template[]>(PRESET_TEMPLATES);
   // 历史版本 Modal
   const [showHistory, setShowHistory] = useState(false);
   const [versions, setVersions] = useState<NoteVersionMeta[]>([]);
@@ -355,8 +358,10 @@ export function NoteEditScreen() {
             { noteId, ...(conflictCtx ? { conflictCtx } : {}) }
           );
           setOfflineQueued(true);
-        } catch {
-          Alert.alert(t('editor.save_failed'), errorText(err));
+        } catch (queueErr) {
+          // 用入队本身的错误（队列已满/存储失败）,而不是外层那个网络错误——
+          // 两者文案不同,拿错变量会把「队列已满」显示成「网络不可达」
+          Alert.alert(t('editor.save_failed'), errorText(queueErr));
         }
       } else {
         Alert.alert(t('editor.save_failed'), errorText(err));
@@ -499,30 +504,41 @@ export function NoteEditScreen() {
     }
   }, [masterKey, note, mode, title, content, noteId, t]);
 
-  // ========== 模板选择（简化版：仅预设模板） ==========
+  // ========== 模板选择（预设 + 联机自定义） ==========
   const onApplyTemplate = useCallback(
-    (templateContent: string, templateName: string) => {
+    (tpl: Template) => {
       Alert.alert(t('common.hint'), t('templates.apply_confirm'), [
         { text: t('common.cancel'), style: 'cancel' },
         {
           text: t('common.confirm'),
           onPress: () => {
-            try {
-              const filled = fillTemplatePlaceholders(templateContent);
-              setContent(filled);
-              // 标题为空时用模板名填充
-              if (!title.trim()) setTitle(templateName);
-              setShowTemplates(false);
-              Alert.alert(t('templates.applied'));
-            } catch (err) {
-              Alert.alert(t('templates.apply_failed'), errorText(err));
-            }
+            void (async () => {
+              try {
+                // 自定义模板是 E2EE 密文，需先解密；预设直接取明文
+                const filled = await resolveTemplateContent(tpl, masterKey);
+                setContent(filled);
+                // 标题为空时用模板名填充
+                if (!title.trim()) setTitle(tpl.name);
+                setShowTemplates(false);
+                Alert.alert(t('templates.applied'));
+              } catch (err) {
+                Alert.alert(t('templates.apply_failed'), errorText(err));
+              }
+            })();
           },
         },
       ]);
     },
-    [t, title]
+    [t, title, masterKey]
   );
+
+  /** 打开模板弹窗时刷新列表（联机模式拉取用户自定义模板） */
+  const openTemplatePicker = useCallback(() => {
+    setShowTemplates(true);
+    void loadTemplates()
+      .then(setTemplates)
+      .catch(() => undefined);
+  }, []);
 
   // ========== 历史版本（简化版：联机模式直接调 API） ==========
   const onLoadHistory = useCallback(async () => {
@@ -735,9 +751,9 @@ export function NoteEditScreen() {
               </Text>
             </TouchableOpacity>
           )}
-          {/* 模板选择（简化版：仅预设模板，单机/联机均可用） */}
+          {/* 模板选择（预设 + 联机自定义） */}
           {!decryptFailed && (
-            <TouchableOpacity onPress={() => setShowTemplates(true)} disabled={saving}>
+            <TouchableOpacity onPress={openTemplatePicker} disabled={saving}>
               <Text style={styles.toolbarBtn}>{t('editor.templates')}</Text>
             </TouchableOpacity>
           )}
@@ -939,13 +955,10 @@ export function NoteEditScreen() {
           </View>
           <Text style={styles.modalHint}>{t('templates.subtitle')}</Text>
           <FlatList
-            data={PRESET_TEMPLATES}
+            data={templates}
             keyExtractor={(item) => item.id}
             renderItem={({ item }) => (
-              <TouchableOpacity
-                style={styles.templateRow}
-                onPress={() => onApplyTemplate(item.content, item.name)}
-              >
+              <TouchableOpacity style={styles.templateRow} onPress={() => onApplyTemplate(item)}>
                 <IconOrText value={item.icon} size={22} color={colors.muted} />
                 <View style={styles.templateInfo}>
                   <Text style={styles.templateName}>{item.name}</Text>

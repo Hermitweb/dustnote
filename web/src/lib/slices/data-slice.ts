@@ -10,6 +10,9 @@ import {
   fillTemplatePlaceholders,
   noteAad,
   ApiException,
+  DEFAULT_FOLDER_NAME,
+  INTRO_NOTE_TITLE,
+  INTRO_NOTE_CONTENT,
 } from '@dustnote/shared';
 import { encryptNote, decryptNote, parseEnvelope } from '@dustnote/client-core';
 import type { StoreState } from '../store';
@@ -26,10 +29,6 @@ import { cacheFolders, loadCachedNotes, loadCachedFolders } from '../db';
 import i18n, { LANGUAGE_STORAGE_KEY } from '../i18n';
 import { toast } from '../toast';
 
-/** 初始默认文件夹与引导笔记（ensureDefaultContent 幂等创建） */
-export const DEFAULT_FOLDER_NAME = '关于尘渊笔记';
-export const INTRO_NOTE_TITLE = '关于尘渊笔记';
-
 /**
  * F8：所有写路径的 folderId 归一——虚拟 id（UNFILED_ID）/已删除/不存在的 id
  * 一律归一为 null（落「未分类」,UI 可见可再归档）。单机模式无 FK 校验,
@@ -45,34 +44,6 @@ function resolveFolderId(folderId: string | null | undefined, folders: Folder[])
  * 同一 Promise;串行重入由 store 内 folders 实时状态检查挡住。
  */
 let ensureInFlight: Promise<void> | null = null;
-export const INTRO_NOTE_CONTENT = `## 欢迎使用尘渊笔记
-
-尘渊笔记是一款**极简、安全**的跨端个人笔记系统。
-
-### 核心特性
-
-- **端到端加密**：笔记在本地加密后才同步，服务器也看不到内容
-- **多端同步**：Web / Windows / 安卓 / 小程序全端覆盖
-- **双向链接**：用 [[关于尘渊笔记]] 语法引用其他笔记，预览模式可点击跳转
-- **历史版本**：联机模式下每次保存自动留档，可随时回滚
-- **离线可用**：断网也能正常记录，联网后自动同步
-
-### 快速上手
-
-1. 在左侧选择或新建**文件夹**，笔记必须归属某个文件夹
-2. 点击「新建笔记」开始记录，支持 Markdown 语法
-3. 输入 \`/\` 呼出快捷命令菜单（日期 / 列表 / 待办等）
-4. 分屏模式下左侧编辑、右侧实时预览
-5. ⭐ 收藏 / 📌 置顶常用笔记，🗑️ 删除的笔记可在回收站恢复
-
-### 隐私与安全
-
-- 主密码是唯一凭据，请务必妥善保管（无法找回）
-- 建议在设置中开启两步验证与自动锁屏
-- 恢复码请抄写在纸上或保存到密码管理器
-
-*本文件夹为初始引导内容，可以随意修改或删除。*`;
-
 export interface DataSlice {
   notes: Map<string, NoteRow>;
   notesPlain: Map<string, NotePlaintext>;
@@ -195,7 +166,11 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
               const pt = await decryptNote(masterKey, envelope, noteAad(n.id, get().userId ?? ''));
               plain.set(n.id, pt);
             } catch {
-              plain.set(n.id, { title: '解密失败', content: '', tags: [] });
+              plain.set(n.id, {
+                title: i18n.t('history.decrypt_fail'),
+                content: '',
+                tags: [],
+              });
             }
           }
           // 锁定中止:masterKey 已清零(自动锁屏/pagehide)则丢弃解密结果,
@@ -247,6 +222,12 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
           allNotes = allNotes.concat(next.notes);
           cursor = next.nextCursor ?? null;
         }
+        if (cursor) {
+          // 触顶即截断：静默少数据比死循环更危险（用户以为笔记丢了）。留痕可查。
+          console.warn(
+            '[loadAll] note pagination hit the 200-page safety cap; list may be incomplete'
+          );
+        }
         const notesRes = { notes: allNotes };
         // 增量解密（技术债：WS note_changed 触发的全量 loadAll 会整库重解密）：
         // 先取旧快照，密文未变的笔记直接复用已有明文，把 O(全库) 解密降为
@@ -257,8 +238,14 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
           notes: new Map(notesRes.notes.map((n: NoteRow) => [n.id, n])),
           folders: foldersRes.folders,
           // 服务端 templates 表可能未 seed 预设（返回空数组）——必须与预设合并,
-          // 空数组 ?? 兜底不生效（?? 只认 null/undefined）,曾致联机模式模板空白
-          templates: [...PRESET_TEMPLATES, ...(templatesRes.templates ?? [])],
+          // 空数组 ?? 兜底不生效（?? 只认 null/undefined）,曾致联机模式模板空白。
+          // 但服务端返回的列表**含预设行**（GET /templates 的 is_preset=1 分支）,
+          // 不滤掉就会和 bundled 预设撞 id：模板选择器出现重复磁贴 + React key
+          // 冲突，且同名项永远命中 bundled 副本。只取自定义行,与小程序口径一致。
+          templates: [
+            ...PRESET_TEMPLATES,
+            ...(templatesRes.templates ?? []).filter((t) => !t.isPreset),
+          ],
         } as Partial<StoreState>);
 
         const masterKey = get().masterKey;
@@ -278,7 +265,11 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
               const pt = await decryptNote(masterKey, envelope, noteAad(n.id, get().userId ?? ''));
               plain.set(n.id, pt);
             } catch {
-              plain.set(n.id, { title: '解密失败', content: '', tags: [] });
+              plain.set(n.id, {
+                title: i18n.t('history.decrypt_fail'),
+                content: '',
+                tags: [],
+              });
             }
           }
           // 锁定中止:同上,防止锁后明文重新驻留
@@ -297,7 +288,11 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
         if (isTransientNetworkError(err)) {
           set({ isOnline: false } as Partial<StoreState>);
         }
-        set({ templates: PRESET_TEMPLATES } as Partial<StoreState>);
+        // 失败兜底：仅在**从未加载过模板**时退回预设列表。已有模板（含用户自定义）
+        // 保持不动——此前无条件重置会让一次网络抖动就把自定义模板从 UI 抹掉。
+        if (get().templates.length === 0) {
+          set({ templates: PRESET_TEMPLATES } as Partial<StoreState>);
+        }
       }
     })().finally(() => {
       loadAllInFlight = null;
@@ -336,7 +331,11 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
               await decryptNote(masterKey, envelope, noteAad(noteId, get().userId ?? ''))
             );
           } catch {
-            plain.set(noteId, { title: '解密失败', content: '', tags: [] });
+            plain.set(noteId, {
+              title: i18n.t('history.decrypt_fail'),
+              content: '',
+              tags: [],
+            });
           }
         }
       } catch (err) {
@@ -361,7 +360,7 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
 
   async createNote(folderId: string | null = null): Promise<string> {
     const masterKey = get().masterKey;
-    if (!masterKey) throw new Error('未解锁');
+    if (!masterKey) throw new Error(i18n.t('common.not_unlocked'));
 
     // 幽灵笔记根治:调用方(命令面板/快捷键/快速记事)未指定文件夹时
     // 回退到第一个文件夹;指定了但非法（虚拟 UNFILED_ID / 已被其他端删除）
@@ -374,7 +373,11 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
     }
 
     const noteId = randomUuid();
-    const empty: NotePlaintext = { title: '新笔记', content: '', tags: [] };
+    const empty: NotePlaintext = {
+      title: i18n.t('editor.new_note_default'),
+      content: '',
+      tags: [],
+    };
     const { json: cipherJson } = await encryptNote(
       masterKey,
       empty,
@@ -448,9 +451,9 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
     folderId: string | null = null
   ): Promise<string> {
     const masterKey = get().masterKey;
-    if (!masterKey) throw new Error('未解锁');
+    if (!masterKey) throw new Error(i18n.t('common.not_unlocked'));
     const tpl = get().templates.find((t) => t.id === templateId);
-    if (!tpl) throw new Error('模板不存在');
+    if (!tpl) throw new Error(i18n.t('templates.not_found'));
 
     let plainContent: string;
     if (tpl.isPreset) {
@@ -545,7 +548,7 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
     patch: Partial<NotePlaintext> & { isPinned?: boolean; isFavorite?: boolean }
   ): Promise<void> {
     const masterKey = get().masterKey;
-    if (!masterKey) throw new Error('未解锁');
+    if (!masterKey) throw new Error(i18n.t('common.not_unlocked'));
     const note = get().notes.get(id);
     if (!note) return;
 
@@ -981,20 +984,26 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
       return;
     }
     try {
-      // 服务端只存用户自定义模板（预设在前端内置），两者合并展示——
-      // 旧实现整体覆盖导致联机模式预设模板消失
+      // 预设在前端内置，服务端另有一份 seed；两者合并展示——旧实现整体覆盖
+      // 导致联机模式预设模板消失。服务端返回含预设行,必须滤掉以免与 bundled
+      // 预设撞 id（重复磁贴 + React key 冲突）。
       const r = await api().get<{ templates: Template[] }>('/templates');
-      set({ templates: [...PRESET_TEMPLATES, ...(r.templates ?? [])] } as Partial<StoreState>);
+      set({
+        templates: [...PRESET_TEMPLATES, ...(r.templates ?? []).filter((t) => !t.isPreset)],
+      } as Partial<StoreState>);
     } catch {
-      set({ templates: PRESET_TEMPLATES } as Partial<StoreState>);
+      // 与 loadAll 同口径：只在从未加载过模板时兜底，网络抖动不应抹掉已有自定义模板
+      if (get().templates.length === 0) {
+        set({ templates: PRESET_TEMPLATES } as Partial<StoreState>);
+      }
     }
   },
 
   async saveAsTemplate(name: string, plain: NotePlaintext): Promise<void> {
     const masterKey = get().masterKey;
-    if (!masterKey) throw new Error('未解锁');
+    if (!masterKey) throw new Error(i18n.t('common.not_unlocked'));
     const { mode } = get();
-    if (mode !== 'online') throw new Error('自定义模板仅在联机模式可用');
+    if (mode !== 'online') throw new Error(i18n.t('templates.online_only'));
     const { json: cipherJson } = await encryptNote(masterKey, plain);
     const r = await api().post<{ id: string }>('/templates', {
       name,
@@ -1022,10 +1031,10 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
 
   async deleteTemplate(id: string): Promise<void> {
     const { mode } = get();
-    if (mode !== 'online') throw new Error('自定义模板仅在联机模式可用');
+    if (mode !== 'online') throw new Error(i18n.t('templates.online_only'));
     const tpl = get().templates.find((t) => t.id === id);
     if (!tpl) return;
-    if (tpl.isPreset) throw new Error('预设模板不可删除');
+    if (tpl.isPreset) throw new Error(i18n.t('templates.preset_no_delete'));
     await api().delete(`/templates/${id}`);
     set({ templates: get().templates.filter((t) => t.id !== id) } as Partial<StoreState>);
   },
@@ -1137,8 +1146,7 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
       }
       if (migrated > 0) {
         toast.info(
-          i18n.t('sidebar.unfiled_migrated', { count: migrated }) ||
-            `已把 ${migrated} 条未分类笔记移入「${DEFAULT_FOLDER_NAME}」`
+          i18n.t('sidebar.migrated_to_default', { count: migrated, name: DEFAULT_FOLDER_NAME })
         );
       }
     })().finally(() => {
@@ -1218,7 +1226,7 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
 
   async renameFolder(id: string, name: string): Promise<void> {
     const trimmed = name.trim();
-    if (!trimmed) throw new Error('文件夹名不能为空');
+    if (!trimmed) throw new Error(i18n.t('sidebar.name_empty'));
     const { mode, repository } = get();
     if (mode === 'standalone' && repository) {
       await repository.renameFolder(id, trimmed);

@@ -26,8 +26,30 @@ let pool: Uint8Array = new Uint8Array(POOL_CAPACITY);
 let poolPos = POOL_CAPACITY; // 初始为空
 let filling = false;
 
-function getWx(): any {
-  return (globalThis as any).wx;
+/** wx 安全随机 API 返回体（只声明本模块用到的字段） */
+interface WxRandomResult {
+  randomValues?: ArrayBuffer | Uint8Array;
+  random?: ArrayBuffer | Uint8Array;
+}
+
+interface WxRandomOptions {
+  length: number;
+  success: (res: WxRandomResult) => void;
+  fail: (err: unknown) => void;
+}
+
+interface WxCryptoManager {
+  getRandomValues(opts: WxRandomOptions): void;
+}
+
+/** 微信运行时的最小形状：只声明本模块用到的两个方法 */
+interface WxLike {
+  getUserCryptoManager?: () => WxCryptoManager;
+  getRandomValues?: (opts: WxRandomOptions) => void;
+}
+
+function getWx(): WxLike | undefined {
+  return (globalThis as unknown as { wx?: WxLike }).wx;
 }
 
 /** 通过 wx 安全随机 API 异步获取 length 字节 */
@@ -38,7 +60,7 @@ function wxFetchRandomBytes(length: number): Promise<Uint8Array> {
       reject(new Error('wx 不可用，无法获取安全随机数'));
       return;
     }
-    const onSuccess = (res: any) => {
+    const onSuccess = (res: WxRandomResult) => {
       const buf = res && (res.randomValues ?? res.random);
       if (!buf) {
         reject(new Error('getRandomValues 未返回数据'));
@@ -53,6 +75,19 @@ function wxFetchRandomBytes(length: number): Promise<Uint8Array> {
       resolve(out);
     };
     const onFail = (err: unknown) => reject(err);
+    // 用 const 箭头而不是函数声明：hoisted function 会被 TS 当成「可能在 !wx
+    // 守卫之前调用」，从而丢掉守卫的 narrowing；箭头在守卫之后才创建。
+    const fallback = (): void => {
+      try {
+        if (wx.getRandomValues) {
+          wx.getRandomValues({ length, success: onSuccess, fail: onFail });
+        } else {
+          onFail(new Error('当前环境无 wx 安全随机 API'));
+        }
+      } catch (err) {
+        onFail(err);
+      }
+    };
     try {
       // 优先官方推荐 UserCryptoManager，失败回退 wx.getRandomValues
       const mgr = wx.getUserCryptoManager ? wx.getUserCryptoManager() : null;
@@ -63,17 +98,6 @@ function wxFetchRandomBytes(length: number): Promise<Uint8Array> {
       }
     } catch {
       fallback();
-    }
-    function fallback(): void {
-      try {
-        if (wx.getRandomValues) {
-          wx.getRandomValues({ length, success: onSuccess, fail: onFail });
-        } else {
-          onFail(new Error('当前环境无 wx 安全随机 API'));
-        }
-      } catch (err) {
-        onFail(err);
-      }
     }
   });
 }

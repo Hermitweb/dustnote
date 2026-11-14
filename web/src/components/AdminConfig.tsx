@@ -438,20 +438,9 @@ export function AdminConfig({ onClose }: { onClose: () => void }) {
                 <ol className="ml-4 list-decimal space-y-2 text-sm text-surface-muted">
                   <li>{t('admin.mp_step1')}</li>
                   <li>{t('admin.mp_step2')}</li>
-                  <li>
-                    <code className="rounded bg-surface-2 px-1 text-xs">
-                      miniprogram/src/state/auth.ts
-                    </code>{' '}
-                    API_BASE
-                  </li>
-                  <li>
-                    <code className="rounded bg-surface-2 px-1 text-xs">
-                      pnpm build:miniprogram
-                    </code>
-                  </li>
-                  <li>
-                    <code className="rounded bg-surface-2 px-1 text-xs">miniprogram/dist/</code>
-                  </li>
+                  <li>{t('admin.mp_step3')}</li>
+                  <li>{t('admin.mp_step4')}</li>
+                  <li>{t('admin.mp_step5')}</li>
                   <li>{t('admin.mp_step6')}</li>
                 </ol>
               </div>

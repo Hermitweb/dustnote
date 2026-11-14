@@ -17,11 +17,13 @@
  * - message 理论上可能内嵌用户输入（如把搜索词拼进错误文案），长度截断是兜底；
  *   查看/清空均为所有者本人操作。
  *
- * 保留策略：30 天且最多 2000 行，每批写入后就地修剪（SQLite 单机，无需 cron）。
+ * 保留策略：DIAGNOSTICS_RETENTION_DAYS 天（默认 30）且最多 DIAGNOSTICS_MAX_ROWS 行
+ * （默认 2000），每批写入后就地修剪（SQLite 单机，无需 cron）。
  */
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { getDb } from '../db.js';
+import { config } from '../env.js';
 
 export const DIAGNOSTICS_PLATFORMS = ['android', 'ios', 'web', 'desktop', 'miniprogram'] as const;
 
@@ -42,16 +44,16 @@ export function sanitizeDiagText(text: string | undefined | null, max: number): 
   return text.replace(/https?:\/\/\S+/g, '[url]').slice(0, max);
 }
 
-/** 修剪到保留窗口（30 天 / 2000 行），供写入路径与测试调用 */
+/** 修剪到保留窗口（默认 30 天 / 2000 行，可用环境变量覆盖），供写入路径与测试调用 */
 export function pruneDiagnostics(): void {
   const db = getDb();
   db.prepare(
     `DELETE FROM diagnostics
-     WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')`
+     WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${config.diagnosticsRetentionDays} days')`
   ).run();
   db.prepare(
     `DELETE FROM diagnostics
-     WHERE id NOT IN (SELECT id FROM diagnostics ORDER BY id DESC LIMIT 2000)`
+     WHERE id NOT IN (SELECT id FROM diagnostics ORDER BY id DESC LIMIT ${config.diagnosticsMaxRows})`
   ).run();
 }
 
@@ -100,7 +102,7 @@ diagnosticsViewRouter.get('/diagnostics', (req: Request, res: Response) => {
        FROM diagnostics ORDER BY id DESC LIMIT ?`
     )
     .all(limit);
-  res.json({ events: rows, count: (rows as unknown[]).length });
+  res.json({ events: rows, count: rows.length });
 });
 
 diagnosticsViewRouter.delete('/diagnostics', (_req: Request, res: Response) => {

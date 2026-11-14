@@ -5,16 +5,17 @@
  * SQLite 单文件 + 备份链路名存实亡，是 E2EE 系统最大的实际数据丢失面。
  * 这里在服务端进程内做每日调度（无需额外 cron）：
  * - 启动 60s 后先跑一次，补上停机期间的备份空档
- * - 之后每 24 小时一次（runBackup 内含保留期清理）
+ * - 之后每 BACKUP_INTERVAL_HOURS 小时一次（默认 24，runBackup 内含保留期清理）
  * 失败仅告警不影响服务运行。
  */
 import { runBackup } from '../scripts/backup.js';
 import { getDb } from '../db.js';
+import { config } from '../env.js';
 import { logger } from '../logger.js';
 import { captureException } from '../sentry.js';
 import { backupRunsTotal } from '../metrics.js';
 
-const INTERVAL_MS = 24 * 60 * 60 * 1000;
+const INTERVAL_MS = config.backupIntervalHours * 3_600_000;
 const FIRST_RUN_DELAY_MS = 60 * 1000;
 /** 每 N 次每日维护做一次 VACUUM（物理回收软删/已删页，审计 LIFE-022） */
 const VACUUM_EVERY_RUNS = 7;

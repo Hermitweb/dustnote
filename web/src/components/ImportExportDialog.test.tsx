@@ -60,6 +60,11 @@ const mockState = vi.hoisted(() => ({
   notesPlain: new Map<string, { title: string; content: string; tags: string[] }>(),
   notes: new Map<string, { deletedAt: string | null; isPinned: boolean; isFavorite: boolean }>(),
   folders: [] as Array<{ id: string; name: string }>,
+  repository: {
+    clearBusinessData: vi.fn(async () => undefined),
+    importBackup: vi.fn(async () => undefined),
+  },
+  createFolder: vi.fn(async (_name: string, _opts?: { parentId?: string | null }) => 'new-f-1'),
   createNote: vi.fn(async (_folderId: string | null) => {
     const id = `new-${Math.random().toString(36).slice(2, 8)}`;
     mockState.notesPlain.set(id, { title: '', content: '', tags: [] });
@@ -125,6 +130,9 @@ beforeEach(() => {
   mockRestoreNoteImages.mockImplementation(async (s: string) => s);
   (mockState.createNote as unknown as { mockClear: () => void }).mockClear();
   (mockState.updateNote as unknown as { mockClear: () => void }).mockClear();
+  (mockState.createFolder as unknown as { mockClear: () => void }).mockClear();
+  (mockState.repository.clearBusinessData as unknown as { mockClear: () => void }).mockClear();
+  (mockState.repository.importBackup as unknown as { mockClear: () => void }).mockClear();
 });
 
 afterEach(() => {
@@ -355,5 +363,41 @@ describe('prepareImport + preview + doImport（冲突策略）', () => {
       // start_import_btn 文案带 count:1
       expect(r.container.textContent).toMatch(/import_export\.start_import_btn/);
     });
+  });
+
+  it('prepareImport：.json 备份 → 确认后走 repo.importBackup（跨端密文契约）', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const payload = {
+      version: '2.0.0',
+      exportedAt: '2026-11-14T00:00:00.000Z',
+      source: 'standalone',
+      folders: [],
+      tags: [],
+      preferences: null,
+      notes: [{ id: 'n-1', ciphertext: '{"v":1,"k":1,"n":"x","c":"y"}' }],
+    };
+    const r = render(createElement(ImportExportDialog, { onClose: () => undefined }));
+    driveImport(r.container, [
+      makeFile('dustnote-backup-2026-11-14.json', JSON.stringify(payload)),
+    ]);
+    await waitFor(() => {
+      expect(mockState.repository.importBackup).toHaveBeenCalledWith(
+        expect.objectContaining({ version: '2.0.0', notes: expect.any(Array) })
+      );
+    });
+    expect(mockParseNoteFile).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
+  it('prepareImport：.json 备份取消确认 → 不导入', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const payload = { version: '2.0.0', notes: [{ id: 'n-1', ciphertext: '{}' }] };
+    const r = render(createElement(ImportExportDialog, { onClose: () => undefined }));
+    driveImport(r.container, [
+      makeFile('dustnote-backup-2026-11-14.json', JSON.stringify(payload)),
+    ]);
+    await waitFor(() => expect(confirmSpy).toHaveBeenCalled());
+    expect(mockState.repository.importBackup).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
   });
 });

@@ -291,7 +291,7 @@ const requestImpl: RequestMethod = async function (
     throw err;
   }
 };
-(api as unknown as { request: RequestMethod }).request = requestImpl;
+api.request = requestImpl;
 
 /**
  * 401 终态处理器（H-E）：由 auth store 在模块加载时注入。

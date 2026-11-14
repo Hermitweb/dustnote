@@ -68,10 +68,32 @@ export class OfflineQueueFullError extends Error {
 /** 估算单条 op 的持久化体积（JSON 化字节数，含 id/createdAt 元数据） */
 function opByteSize(op: QueuedOp): number {
   try {
-    return JSON.stringify(op).length;
+    // 必须按 UTF-8 真实字节数计：`.length` 是 UTF-16 码元数，中文/emoji
+    // 内容实测可差 ~3 倍，会让 5MB 闸在真实写入上提前或延后触发。
+    return utf8ByteLength(JSON.stringify(op));
   } catch {
     return 0;
   }
+}
+
+/** 计算字符串的 UTF-8 字节长度（不依赖 TextEncoder——RN / 小程序运行时未必提供） */
+function utf8ByteLength(s: string): number {
+  let bytes = 0;
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      // 代理对：高低两位合起来是 4 字节
+      bytes += 4;
+      i++;
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
 }
 
 /**
@@ -193,7 +215,16 @@ export class IndexedDbQueueStorage implements QueueStorage {
 export class OfflineQueue {
   private cache: QueuedOp[] | null = null;
 
-  constructor(private readonly storage: QueueStorage) {}
+  /**
+   * @param storage 持久化后端
+   * @param maxBytes 字节上限覆盖值。默认 MAX_QUEUE_BYTES(5MB)；平台存储有
+   *   更低的单 key 天花板时必须传入（如微信小程序单 key 1MB），否则业务闸
+   *   永远撞在平台错误上,容量保护形同虚设。
+   */
+  constructor(
+    private readonly storage: QueueStorage,
+    private readonly maxBytes: number = MAX_QUEUE_BYTES
+  ) {}
 
   /** 从存储加载到内存（懒加载，仅一次） */
   private async ensureLoaded(): Promise<QueuedOp[]> {
@@ -214,8 +245,8 @@ export class OfflineQueue {
       throw new OfflineQueueFullError(MAX_QUEUE_OPS, queue.length);
     }
     const totalBytes = queue.reduce((s, o) => s + opByteSize(o), 0);
-    if (totalBytes + opByteSize(op as QueuedOp) > MAX_QUEUE_BYTES) {
-      throw new OfflineQueueFullError(MAX_QUEUE_BYTES, totalBytes);
+    if (totalBytes + opByteSize(op as QueuedOp) > this.maxBytes) {
+      throw new OfflineQueueFullError(this.maxBytes, totalBytes);
     }
     const full: QueuedOp = {
       ...op,
@@ -223,8 +254,15 @@ export class OfflineQueue {
       createdAt: new Date().toISOString(),
       retries: 0,
     };
+    // 先 push 再 persist：persist 失败必须回滚,否则内存缓存里多出一条从未
+    // 落盘的 op——后续 size/peekAll/重放都会基于这个"幽灵条目"做决策。
     queue.push(full);
-    await this.persist();
+    try {
+      await this.persist();
+    } catch (err) {
+      queue.pop();
+      throw err;
+    }
     return full;
   }
 

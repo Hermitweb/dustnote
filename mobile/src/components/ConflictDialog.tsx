@@ -12,31 +12,33 @@ import { useTranslation } from 'react-i18next';
 import { useColors } from '../theme';
 import { useConflictStore, type PendingConflict } from '../state/conflict-store';
 
-const FIELD_LABEL: Record<string, string> = {
-  title: '标题',
-  content: '内容',
-  tags: '标签',
-  isPinned: '置顶',
-  isFavorite: '收藏',
-  folderId: '文件夹',
-  deletedAt: '删除状态',
+const FIELD_LABEL_KEY: Record<string, string> = {
+  title: 'conflict.field_title',
+  content: 'conflict.field_content',
+  tags: 'conflict.field_tags',
+  isPinned: 'conflict.field_isPinned',
+  isFavorite: 'conflict.field_isFavorite',
+  folderId: 'conflict.field_folderId',
+  deletedAt: 'conflict.field_deletedAt',
 };
 
-function formatValue(field: string, value: unknown): string {
-  if (value === null || value === undefined) return '（无）';
+type Translate = (key: string) => string;
+
+function formatValue(field: string, value: unknown, t: Translate): string {
+  if (value === null || value === undefined) return t('conflict.none_value');
   if (field === 'tags') {
     const arr = Array.isArray(value) ? (value as string[]) : [];
-    const s = arr.join('、');
-    return s.length > 120 ? `${s.slice(0, 120)}…` : s || '（无）';
+    const s = arr.join(t('conflict.list_separator'));
+    return s.length > 120 ? `${s.slice(0, 120)}…` : s || t('conflict.none_value');
   }
   if (field === 'isPinned' || field === 'isFavorite') {
-    return value ? '是' : '否';
+    return value ? t('conflict.value_yes') : t('conflict.value_no');
   }
   if (field === 'deletedAt') {
-    return value ? '已删除' : '未删除';
+    return value ? t('conflict.deleted') : t('conflict.not_deleted');
   }
   const s = String(value);
-  return s.length > 200 ? `${s.slice(0, 200)}…` : s || '（无）';
+  return s.length > 200 ? `${s.slice(0, 200)}…` : s || t('conflict.none_value');
 }
 
 export function ConflictDialog(): React.JSX.Element {
@@ -84,19 +86,19 @@ export function ConflictDialog(): React.JSX.Element {
                   ]}
                 >
                   <Text style={[styles.fieldLabel, { color: colors.fg }]}>
-                    {FIELD_LABEL[c.field] ?? c.field}
+                    {t(FIELD_LABEL_KEY[c.field] ?? c.field)}
                   </Text>
                   <Text style={[styles.sideLabel, { color: colors.muted }]}>
                     {t('conflict.my_version')}
                   </Text>
                   <Text style={[styles.sideValue, { color: colors.fg }]}>
-                    {formatValue(c.field, c.localValue)}
+                    {formatValue(c.field, c.localValue, t)}
                   </Text>
                   <Text style={[styles.sideLabel, { color: colors.muted }]}>
                     {t('conflict.server_version')}
                   </Text>
                   <Text style={[styles.sideValue, { color: colors.fg }]}>
-                    {formatValue(c.field, c.serverValue)}
+                    {formatValue(c.field, c.serverValue, t)}
                   </Text>
                 </View>
               ))}

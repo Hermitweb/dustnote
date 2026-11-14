@@ -4,32 +4,16 @@
  */
 
 import { encryptNote } from '@dustnote/client-core';
-import { noteAad } from '@dustnote/shared';
+import { noteAad, DEFAULT_FOLDER_NAME, INTRO_NOTE_CONTENT } from '@dustnote/shared';
 import { randomUuid } from './uuid';
 import Taro from '@tarojs/taro';
 import { useAuthStore } from '../state/auth';
 import { useModeStore } from './mode-store';
 import { getRepo } from './get-repo';
 
-export const DEFAULT_FOLDER_NAME = '关于尘渊笔记';
 /** 种子标记（按模式区分）：创建过一次初始内容后不再重生——
  *  否则用户删光文件夹后会被误判为「首次使用」再次注入引导内容 */
 const SEED_KEY_PREFIX = 'dustnote_seeded_';
-const INTRO_CONTENT = `## 欢迎使用尘渊笔记
-
-尘渊笔记是一款**极简、安全**的跨端个人笔记系统。
-
-- **端到端加密**：笔记在本地加密后才同步，服务器也看不到内容
-- **多端同步**：Web / Windows / 安卓 / 小程序全端覆盖
-- **离线可用**：断网也能正常记录，联网后自动同步
-
-### 快速上手
-
-1. 在首页选择或新建**文件夹**，笔记必须归属某个文件夹
-2. 点击右下角 + 新建笔记，支持 Markdown 语法
-3. 输入 / 呼出快捷命令菜单（日期 / 列表 / 待办等）
-
-*本文件夹为初始引导内容，可以随意修改或删除。*`;
 
 /**
  * 并发单飞：首页 useEffect 与 useDidShow 会同时触发 load(),并发的
@@ -81,7 +65,7 @@ async function runEnsure(): Promise<void> {
   const noteId = randomUuid();
   const { json: cipherJson } = await encryptNote(
     masterKey,
-    { title: DEFAULT_FOLDER_NAME, content: INTRO_CONTENT, tags: [] },
+    { title: DEFAULT_FOLDER_NAME, content: INTRO_NOTE_CONTENT, tags: [] },
     noteAad(noteId, useAuthStore.getState().userId ?? '')
   );
   await repo.createNote({

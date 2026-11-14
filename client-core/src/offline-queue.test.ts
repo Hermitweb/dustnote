@@ -72,3 +72,49 @@ describe('OfflineQueue 容量上限', () => {
     await expect(q.enqueue(op('ok'))).resolves.toBeDefined();
   });
 });
+
+/** 会失败的存储后端：save 抛错、load/clear 正常 */
+class FailingStorage extends MemoryQueueStorage {
+  async save(): Promise<void> {
+    throw new Error('quota exceeded');
+  }
+}
+
+describe('OfflineQueue 字节计量与持久化一致性（2026-11 审计）', () => {
+  it('中文按 UTF-8 真实字节计：同长度的中英内容不再等价', async () => {
+    // 阈值 300 字节。ASCII 载荷 59+100=159 字节 → 通过；
+    // 中文载荷 59+300=359 字节 → 拒绝。旧算法按 UTF-16 码元算两者都是 159，
+    // 会误判为都放得下,5MB 闸在中文笔记场景下形同虚设。
+    const ascii = new OfflineQueue(new MemoryQueueStorage(), 300);
+    await expect(ascii.enqueue(op('x'.repeat(100)))).resolves.toBeDefined();
+    expect(await ascii.size()).toBe(1);
+
+    const cjk = new OfflineQueue(new MemoryQueueStorage(), 300);
+    await expect(cjk.enqueue(op('笔'.repeat(100)))).rejects.toBeInstanceOf(OfflineQueueFullError);
+    expect(await cjk.size()).toBe(0);
+  });
+
+  it('emoji 代理对按 4 字节计', async () => {
+    // 阈值 200：'⭐'×50 的 UTF-8 载荷 59+200=259 → 拒绝；
+    // 若按 UTF-16 码元（每星 2 位）只有 159 → 会被错误放行。
+    const q = new OfflineQueue(new MemoryQueueStorage(), 200);
+    await expect(q.enqueue(op('⭐'.repeat(50)))).rejects.toBeInstanceOf(OfflineQueueFullError);
+    expect(await q.size()).toBe(0);
+  });
+
+  it('persist 失败时回滚内存缓存，不留下"幽灵 op"', async () => {
+    const q = new OfflineQueue(new FailingStorage());
+    await expect(q.enqueue(op('a'))).rejects.toThrow(/quota exceeded/);
+    // 关键断言：内存缓存也必须退回原状,否则 size/peekAll 会基于一条从未落盘的 op
+    expect(await q.size()).toBe(0);
+    expect(await q.peekAll()).toEqual([]);
+  });
+
+  it('可通过构造参数覆盖字节上限（平台单 key 天花板更低时必须下调）', async () => {
+    // 默认 MAX_QUEUE_BYTES(5MB) 对微信小程序单 key 1MB 来说永远撞不到，
+    // 必须允许按平台传入更低的闸值。
+    const q = new OfflineQueue(new MemoryQueueStorage(), 20);
+    await expect(q.enqueue(op('任意长度内容'))).rejects.toBeInstanceOf(OfflineQueueFullError);
+    expect(await q.size()).toBe(0);
+  });
+});

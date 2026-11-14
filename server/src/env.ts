@@ -17,6 +17,18 @@ function getEnvOpt(key: string): string | undefined {
   return v !== undefined && v !== '' ? v : undefined;
 }
 
+/**
+ * 正整数环境变量。非法值直接抛，不静默回落默认值——回落会让
+ * `setInterval(NaN)` 退化成 0 间隔（备份风暴）这类「配置写错反而更糟」的故障。
+ */
+function getPositiveInt(key: string, defaultValue: number): number {
+  const raw = getEnv(key, String(defaultValue)).trim();
+  if (!/^\d+$/.test(raw) || Number.parseInt(raw, 10) <= 0) {
+    throw new Error(`${key} 必须是正整数（当前值：${raw}）`);
+  }
+  return Number.parseInt(raw, 10);
+}
+
 /** 开发环境默认 JWT_SECRET（仅用于本地调试，生产环境禁止使用） */
 const DEFAULT_JWT_SECRET = 'dev-secret-change-me-do-not-use-in-production-32plus';
 
@@ -84,6 +96,18 @@ export const config = {
    * 敏感材料——不加密时这些等同生产库明文。未设置则保持明文并记 warn。
    */
   backupEncryptionKey: getEnvOpt('BACKUP_ENCRYPTION_KEY'),
+  /**
+   * 运维策略（默认值 = 原硬编码值，行为不变）。生产按需用环境变量覆盖，
+   * 不必改源码：自动备份间隔、回收站/失效分享/审计日志保留期、定期清理间隔、
+   * 诊断上报保留窗口。
+   */
+  backupIntervalHours: getPositiveInt('BACKUP_INTERVAL_HOURS', 24),
+  trashRetentionDays: getPositiveInt('TRASH_RETENTION_DAYS', 30),
+  shareRetentionDays: getPositiveInt('SHARE_RETENTION_DAYS', 30),
+  auditRetentionDays: getPositiveInt('AUDIT_RETENTION_DAYS', 180),
+  cleanupIntervalMinutes: getPositiveInt('CLEANUP_INTERVAL_MINUTES', 60),
+  diagnosticsRetentionDays: getPositiveInt('DIAGNOSTICS_RETENTION_DAYS', 30),
+  diagnosticsMaxRows: getPositiveInt('DIAGNOSTICS_MAX_ROWS', 2000),
 } as const;
 
 // 生产环境强制校验 JWT_SECRET：未设置 / 使用开发默认值 / 长度不足 → 拒绝启动。

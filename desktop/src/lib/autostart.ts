@@ -10,31 +10,24 @@
 
 import { enable, disable, isEnabled } from '@tauri-apps/plugin-autostart';
 import { useEffect, useState } from 'react';
-import { isTauri } from './tauri';
+import { isTauri } from './platform';
+import { getWindowBridge, type AutostartApi } from '@dustnote/shared';
 
-/** 暴露给 web SettingsDialog 的精简 API */
-export interface AutostartApi {
-  isEnabled: () => Promise<boolean>;
-  enable: () => Promise<void>;
-  disable: () => Promise<void>;
-}
-
-const AUTOSTART_GLOBAL = '__DUSTNOTE_AUTOSTART__';
+/** 暴露给 web SettingsDialog 的精简 API（契约见 shared/desktop-bridges.ts） */
+export type { AutostartApi } from '@dustnote/shared';
 
 /** 把 autostart API 挂到 window 上，供复用的 web 组件访问 */
 export function registerAutostartApi(): void {
   if (!isTauri()) return;
   if (typeof window === 'undefined') return;
-  const api: AutostartApi = { isEnabled, enable, disable };
-  (window as unknown as Record<string, unknown>)[AUTOSTART_GLOBAL] = api;
+  getWindowBridge().__DUSTNOTE_AUTOSTART__ = { isEnabled, enable, disable };
 }
 
 /** 读取已注册的 autostart API（仅在 Tauri 环境下返回） */
 export function getAutostartApi(): AutostartApi | null {
   if (!isTauri()) return null;
   if (typeof window === 'undefined') return null;
-  const api = (window as unknown as Record<string, unknown>)[AUTOSTART_GLOBAL];
-  return (api as AutostartApi) ?? null;
+  return getWindowBridge().__DUSTNOTE_AUTOSTART__ ?? null;
 }
 
 /** 启用 / 禁用 开机自启 */

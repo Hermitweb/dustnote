@@ -166,6 +166,12 @@ export function stopSyncWs(): void {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
   }
+  // 防抖中的延迟重载必须一并清掉：否则 stop 之后定时器仍会触发
+  // dustnote:data-changed，让三个页面做一次已经不需要的全量重载。
+  if (loadDebounceTimer !== null) {
+    clearTimeout(loadDebounceTimer);
+    loadDebounceTimer = null;
+  }
   if (task) {
     try {
       task.close({});

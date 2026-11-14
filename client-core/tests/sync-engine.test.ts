@@ -36,6 +36,7 @@ describe('SyncEngine.flush', () => {
       hadConflict: false,
       remaining: 0,
       rateLimited: false,
+      authHalt: false,
     });
   });
 
@@ -157,13 +158,86 @@ describe('SyncEngine.flush', () => {
     expect(summary.remaining).toBe(3);
   });
 
-  it('unknown error → drops op to avoid blocking', async () => {
+  it('unknown error → 有界重试而非静默删除（C-H 对齐 web flushQueue）', async () => {
+    // 静默 remove 就是静默丢数据：未知错误此前被当作「丢弃避免阻塞」处理,
+    // 与 web 端「走 5xx 同款有界重试 + 留日志」的语义不一致。
+    vi.useFakeTimers();
+    try {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const { queue, replay } = await setup([{ method: 'PATCH', path: '/notes/1', body: {} }]);
+      replay.mockRejectedValueOnce(new Error('weird'));
+      const engine = new SyncEngine(queue, { replayOp: replay });
+
+      const promise = engine.flush();
+      await vi.runAllTimersAsync();
+      await promise;
+
+      expect(await queue.size()).toBe(1);
+      expect((await queue.peek())?.retries).toBe(1);
+      expect(warn).toHaveBeenCalledWith(
+        '[sync] unknown error replaying op',
+        '/notes/1',
+        'PATCH',
+        expect.any(Error)
+      );
+      warn.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  for (const status of [401, 403]) {
+    it(`${status} → 鉴权中止：队列完整保留、不消耗重试预算（C-H 对齐 web）`, async () => {
+      const { queue, replay } = await setup([
+        { method: 'POST', path: '/notes', body: {} },
+        { method: 'PATCH', path: '/notes/2', body: {} },
+      ]);
+      replay.mockRejectedValue(apiErr(status));
+      const engine = new SyncEngine(queue, { replayOp: replay });
+
+      const summary = await engine.flush();
+
+      // 第一条即中止：第二条不再尝试
+      expect(replay).toHaveBeenCalledTimes(1);
+      expect(summary.authHalt).toBe(true);
+      expect(summary.rateLimited).toBe(false);
+      expect(summary.remaining).toBe(2); // 两条都完整保留
+      const remaining = await queue.peekAll();
+      expect(remaining).toHaveLength(2);
+      expect(remaining[0]!.retries).toBe(0); // 重试预算未被消耗
+    });
+  }
+
+  it('401 中止后，恢复登录的下一轮 flush 能正常重放（不永久卡死）', async () => {
     const { queue, replay } = await setup([{ method: 'PATCH', path: '/notes/1', body: {} }]);
-    replay.mockRejectedValueOnce(new Error('weird'));
+    replay.mockRejectedValueOnce(apiErr(401)).mockResolvedValueOnce(undefined);
+    const engine = new SyncEngine(queue, { replayOp: replay });
+
+    const first = await engine.flush();
+    expect(first.authHalt).toBe(true);
+    expect(await queue.size()).toBe(1);
+
+    const second = await engine.flush();
+    expect(second.authHalt).toBe(false);
+    expect(second.remaining).toBe(0);
+    expect(await queue.size()).toBe(0);
+  });
+
+  it('其他 4xx（404）移除时留有告警日志（不再无迹可寻）', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { queue, replay } = await setup([{ method: 'DELETE', path: '/notes/1/permanent' }]);
+    replay.mockRejectedValueOnce(apiErr(404));
     const engine = new SyncEngine(queue, { replayOp: replay });
 
     await engine.flush();
     expect(await queue.size()).toBe(0);
+    expect(warn).toHaveBeenCalledWith(
+      '[sync] dropping op on client error',
+      '/notes/1/permanent',
+      'DELETE',
+      404
+    );
+    warn.mockRestore();
   });
 
   it('reentrancy guard: concurrent flush runs once', async () => {

@@ -105,7 +105,8 @@ describe('checkForUpdates：版本比较', () => {
 
   it('清单缺 latest.version 时报错而不是静默"无更新"', async () => {
     stubManifest(JSON.stringify({ latest: {} }));
-    await expect(getUpdaterApi()!.checkForUpdates()).rejects.toThrow(/latest\.version/);
+    // 测试环境 @dustnote/web/i18n 是桩（t 返回 key），断言只关心 key 名
+    await expect(getUpdaterApi()!.checkForUpdates()).rejects.toThrow(/updater\.manifest_version/);
   });
 
   it('未配置服务器（单机模式）时明确失败，不发出请求', async () => {
@@ -145,7 +146,7 @@ describe('downloadUpdates：白名单与校验值', () => {
     stubManifest(manifest({ version: '9.9.9', hash: '' }));
     const api = getUpdaterApi()!;
     await api.checkForUpdates();
-    await expect(api.downloadUpdates()).rejects.toThrow(/校验值/);
+    await expect(api.downloadUpdates()).rejects.toThrow(/updater\.installer_no_hash/);
     expect(invokeCalls('download_and_run_installer')).toHaveLength(0);
   });
 

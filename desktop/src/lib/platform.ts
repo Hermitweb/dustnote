@@ -2,8 +2,11 @@
  * 平台 / 环境检测工具
  *
  * main.tsx 在 React 渲染前调用，设置 dataset 并按环境注册全局事件拦截。
- * isTauri 与 lib/tauri.ts 中的实现一致（检测 window.__TAURI_INTERNALS__），
- * 此处独立导出以避免 main.tsx 引入 tauri.ts 中的 ApiClient 等非必要依赖。
+ * isTauri 是本仓唯一的 Tauri 环境判定（检测 window.__TAURI_INTERNALS__）。
+ * 原 lib/tauri.ts 另有一份同款实现，外加 getApiBase / createApiClient /
+ * getDeviceId / getPlatformHeaders / invokeWithTimeout —— 桌面端复用
+ * @dustnote/web 组件层之后这些只剩测试引用，随 R6 死代码清理一并删除，
+ * 判定统一收在本文件，避免两处实现漂移。
  */
 
 /** 是否运行在 Tauri 桌面 webview 中（而非普通浏览器） */
