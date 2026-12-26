@@ -8,6 +8,7 @@ import { Icon, IconText } from './Icon';
 import type { IconName } from '@dustnote/shared';
 import { toast } from '../lib/toast';
 import { copyText } from '../lib/clipboard';
+import { errorText } from '../lib/error-text';
 import { ConfirmDialog } from './ConfirmDialog';
 import {
   getConfig,
@@ -47,6 +48,13 @@ type TestState =
   | { kind: 'fail'; reason: string };
 
 type PlatformId = 'web' | 'desktop' | 'miniprogram' | 'android' | 'ios';
+
+/** 服务端规范地址（部署引导）的读取状态 */
+type CanonicalState =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'loaded'; addr: string | null }
+  | { kind: 'error'; reason: string };
 
 const PLATFORMS: {
   id: PlatformId;
@@ -103,6 +111,10 @@ export function AdminConfig({ onClose }: { onClose: () => void }) {
   const [previewing, setPreviewing] = useState<PlatformId | null>(null);
   // 恢复默认确认（Tab 1）：重置会覆盖当前所有字段，两步确认防手滑
   const [resetConfirm, setResetConfirm] = useState(false);
+  // 服务端规范地址（部署引导）：GET 读、POST 登记，全程图形化，不碰源码/配置
+  const [canonical, setCanonical] = useState<CanonicalState>({ kind: 'idle' });
+  const [registering, setRegistering] = useState(false);
+  const [registerDone, setRegisterDone] = useState(false);
 
   useEffect(() => {
     void loadConfig().then(setCfg);
@@ -143,6 +155,67 @@ export function AdminConfig({ onClose }: { onClose: () => void }) {
     setResetConfirm(false);
     setTestState({ kind: 'idle' });
     toast.success(t('admin.reset_done'));
+  };
+
+  /** 服务器根地址：从 apiBase 去掉 /api/v1；相对路径（同源部署）用当前 origin 补绝对 */
+  const serverRoot = (): string => {
+    const base = cfg.apiBase.trim().replace(/\/+$/, '');
+    const stripped = base.replace(/\/api\/v1$/i, '');
+    if (/^https?:\/\//i.test(stripped)) return stripped;
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    return origin + stripped;
+  };
+
+  /** 读取服务端登记的规范地址（GET /config/server-endpoint，公开端点） */
+  const handleReadCanonical = async (): Promise<void> => {
+    if (apiBaseError) {
+      setCanonical({ kind: 'error', reason: t(apiBaseError) });
+      return;
+    }
+    setCanonical({ kind: 'loading' });
+    setRegisterDone(false);
+    try {
+      const res = await fetch(`${cfg.apiBase.trim().replace(/\/+$/, '')}/config/server-endpoint`, {
+        credentials: 'omit',
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { serverUrl?: string | null };
+      const addr = typeof data.serverUrl === 'string' ? data.serverUrl.trim() : '';
+      setCanonical({ kind: 'loaded', addr: addr || null });
+    } catch (e) {
+      setCanonical({ kind: 'error', reason: errorText(e) });
+    }
+  };
+
+  /** 把当前地址登记为规范地址（先到先得；已登记不同值服务端返回 409） */
+  const handleRegisterCanonical = async (): Promise<void> => {
+    if (apiBaseError) {
+      setCanonical({ kind: 'error', reason: t(apiBaseError) });
+      return;
+    }
+    setRegistering(true);
+    setRegisterDone(false);
+    try {
+      const res = await fetch(`${cfg.apiBase.trim().replace(/\/+$/, '')}/config/server-endpoint`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ serverUrl: serverRoot() }),
+      });
+      if (res.status === 409) {
+        setCanonical({ kind: 'error', reason: t('admin.canonical_locked_hint') });
+        return;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await handleReadCanonical();
+      setRegisterDone(true);
+    } catch (e) {
+      setCanonical({
+        kind: 'error',
+        reason: t('admin.canonical_register_fail', { reason: errorText(e) }),
+      });
+    } finally {
+      setRegistering(false);
+    }
   };
 
   /** 连接测试：GET <apiBase>/health（匿名可达，返回 {ok, version, db}）。
@@ -340,6 +413,61 @@ export function AdminConfig({ onClose }: { onClose: () => void }) {
                 >
                   {t('admin.reset_btn')}
                 </button>
+              </div>
+
+              {/* ===== 服务端规范地址（部署引导）=====
+                  这个端点此前只有小程序在首次激活时自动调用，界面上既看不到也改不了；
+                  迁移服务器只能 SSH 改 SERVER_PUBLIC_URL。这里补上入口。 */}
+              <div className="border-t border-surface-border pt-4">
+                <label className="mb-1 block text-sm font-semibold text-surface-fg">
+                  {t('admin.canonical_title')}
+                </label>
+                <p className="mb-2 text-xs text-surface-muted">{t('admin.canonical_hint')}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleReadCanonical()}
+                    disabled={!!apiBaseError || canonical.kind === 'loading'}
+                    className="rounded border border-surface-border px-3 py-1 text-xs text-surface-fg transition-colors hover:bg-surface-bg disabled:opacity-50"
+                  >
+                    {canonical.kind === 'loading'
+                      ? t('admin.canonical_reading')
+                      : t('admin.canonical_read')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleRegisterCanonical()}
+                    disabled={
+                      !!apiBaseError ||
+                      registering ||
+                      (canonical.kind === 'loaded' && canonical.addr !== null)
+                    }
+                    className="rounded border border-surface-border px-3 py-1 text-xs text-surface-fg transition-colors hover:bg-surface-bg disabled:opacity-50"
+                  >
+                    {registering ? t('admin.canonical_registering') : t('admin.canonical_register')}
+                  </button>
+                  {registerDone && (
+                    <span className="inline-flex items-center gap-1 text-xs text-success">
+                      <Icon name="check" size={14} />
+                      {t('admin.canonical_register_ok')}
+                    </span>
+                  )}
+                </div>
+                {canonical.kind === 'loaded' && (
+                  <p className="mt-2 text-xs text-surface-muted">
+                    {canonical.addr
+                      ? t('admin.canonical_current', { addr: canonical.addr })
+                      : t('admin.canonical_empty')}
+                  </p>
+                )}
+                {canonical.kind === 'loaded' && canonical.addr && (
+                  <p className="mt-1 text-xs text-surface-muted">
+                    {t('admin.canonical_locked_hint')}
+                  </p>
+                )}
+                {canonical.kind === 'error' && (
+                  <p className="mt-2 text-xs text-danger">{canonical.reason}</p>
+                )}
               </div>
             </div>
           )}

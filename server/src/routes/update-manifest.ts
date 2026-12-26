@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { config } from '../env.js';
 import { logger } from '../logger.js';
 import { getManifestForChannel } from '../services/update-manifest.js';
+import { getUpdatePolicy } from '../services/server-policy.js';
 
 export const updateManifestRouter = Router();
 
@@ -62,10 +63,11 @@ updateManifestRouter.get('/update-manifest', (req, res) => {
   });
 
   res.setHeader('Cache-Control', 'public, max-age=300'); // 5min
-  res.setHeader('X-Min-Client-Version', config.minClientVersion);
-  res.setHeader('X-Recommended-Client-Version', config.recommendedClientVersion);
-  if (config.forceUpdateVersion) {
-    res.setHeader('X-Force-Update-Version', config.forceUpdateVersion);
+  const policy = getUpdatePolicy();
+  res.setHeader('X-Min-Client-Version', policy.minClientVersion);
+  res.setHeader('X-Recommended-Client-Version', policy.recommendedClientVersion);
+  if (policy.forceUpdateVersion) {
+    res.setHeader('X-Force-Update-Version', policy.forceUpdateVersion);
   }
   res.setHeader('X-Server-Version', config.serverVersion);
 

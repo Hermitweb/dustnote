@@ -384,4 +384,50 @@ describe('AdminConfig 组件', () => {
     const all = r.container.textContent ?? '';
     expect(all).toContain('custom.example.com');
   });
+
+  it('读取服务端规范地址：GET /config/server-endpoint 并显示结果', async () => {
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ serverUrl: 'https://napi.iniess.cn' }), { status: 200 })
+    ) as unknown as typeof fetch;
+    const r = render(createElement(AdminConfig, { onClose: () => undefined }));
+    fireEvent.click(r.getByText('admin.canonical_read'));
+    await waitFor(() => expect(r.getByText('admin.canonical_current')).toBeTruthy());
+    const called = (globalThis.fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+    expect(String(called[0]![0])).toContain('/config/server-endpoint');
+  });
+
+  it('登记当前地址：POST 的是去掉 /api/v1 的服务器根地址', async () => {
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ serverUrl: 'https://api.example.com' }), { status: 200 })
+    ) as unknown as typeof fetch;
+    const r = render(createElement(AdminConfig, { onClose: () => undefined }));
+    fireEvent.click(r.getByText('admin.canonical_register'));
+    await waitFor(() =>
+      expect(
+        (globalThis.fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.some(
+          (c) => (c[1] as RequestInit | undefined)?.method === 'POST'
+        )
+      ).toBe(true)
+    );
+    const post = (globalThis.fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.find(
+      (c) => (c[1] as RequestInit | undefined)?.method === 'POST'
+    )!;
+    expect(String(post[0])).toContain('/config/server-endpoint');
+    expect(JSON.parse(String((post[1] as RequestInit).body))).toEqual({
+      serverUrl: 'https://api.example.com',
+    });
+  });
+
+  it('规范地址已登记时禁止重复登记（服务端锁定语义）', async () => {
+    const r = render(createElement(AdminConfig, { onClose: () => undefined }));
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ serverUrl: 'https://napi.iniess.cn' }), { status: 200 })
+    ) as unknown as typeof fetch;
+    fireEvent.click(r.getByText('admin.canonical_read'));
+    await waitFor(() => expect(r.getByText('admin.canonical_current')).toBeTruthy());
+    expect((r.getByText('admin.canonical_register') as HTMLButtonElement).disabled).toBe(true);
+  });
 });

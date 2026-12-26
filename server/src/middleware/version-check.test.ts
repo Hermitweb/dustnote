@@ -32,6 +32,21 @@ vi.mock('../logger.js', () => ({
   },
 }));
 
+// 与上方 env mock 同值：server_config 无覆盖行时政策来自 env
+vi.mock('../services/server-policy.js', () => ({
+  getUpdatePolicy: () => ({
+    forceUpdateVersion: '2.5.40',
+    minClientVersion: '2.0.0',
+    recommendedClientVersion: '2.5.50',
+    eolDateForV0: null,
+    sources: {
+      forceUpdateVersion: 'env' as const,
+      minClientVersion: 'env' as const,
+      recommendedClientVersion: 'env' as const,
+    },
+  }),
+}));
+
 const { versionCheckMiddleware } = await import('./version-check.js');
 
 // headers 恒有值（res.setHeader 写入的响应头收集器），故不必标可选
@@ -82,6 +97,11 @@ describe('versionCheckMiddleware', () => {
 
   it('白名单路径放行：/update-manifest', () => {
     const r = runMw({ method: 'GET', path: '/update-manifest', headers: {} });
+    expect(r.status).toBe(200);
+  });
+
+  it('白名单路径放行：/admin/*（管理台自带 ADMIN_TOKEN 鉴权，浏览器不带客户端头）', () => {
+    const r = runMw({ method: 'GET', path: '/admin/overview', headers: {} });
     expect(r.status).toBe(200);
   });
 

@@ -31,6 +31,20 @@ vi.mock('../services/update-manifest.js', () => ({
   }),
 }));
 
+vi.mock('../services/server-policy.js', () => ({
+  getUpdatePolicy: () => ({
+    forceUpdateVersion: undefined as string | undefined,
+    minClientVersion: '2.0.0',
+    recommendedClientVersion: '2.5.50',
+    eolDateForV0: null,
+    sources: {
+      forceUpdateVersion: 'env' as const,
+      minClientVersion: 'env' as const,
+      recommendedClientVersion: 'env' as const,
+    },
+  }),
+}));
+
 vi.mock('../logger.js', () => ({
   logger: {
     info: () => undefined,

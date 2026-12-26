@@ -27,6 +27,8 @@ import { templatesRouter } from './routes/templates.js';
 import { devicesRouter } from './routes/devices.js';
 import { accountRouter } from './routes/account.js';
 import { serverConfigRouter } from './routes/server-config.js';
+import { adminRouter } from './routes/admin.js';
+import { adminAuthMiddleware } from './middleware/admin-auth.js';
 import { diagnosticsIngestRouter, diagnosticsViewRouter } from './routes/diagnostics.js';
 
 /**
@@ -35,6 +37,37 @@ import { diagnosticsIngestRouter, diagnosticsViewRouter } from './routes/diagnos
  * 这类路径会让分享密码与 token 明文落盘到日志文件及反代 access log。
  * 这里把 password / token 等敏感 query 值替换为 [REDACTED]，保留路径与无害参数。
  */
+/** 开发机才存在的源：仅非生产环境放行 */
+const LOCAL_DEV_ORIGINS = [
+  'http://localhost:5173',
+  'http://localhost:1420',
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:1420',
+];
+
+/** Tauri 桌面端 origin：生产也要放行（桌面客户端没有自有域名） */
+const TAURI_ORIGINS = [
+  'tauri://localhost', // Tauri 桌面客户端生产模式（mac/Linux）
+  'https://tauri.localhost', // Tauri v1 桌面客户端生产模式（HTTPS 写法）
+  'http://tauri.localhost', // Tauri v2 桌面客户端生产模式（Windows WebView2 实际源）
+];
+
+/**
+ * CORS 白名单。
+ *
+ * 生产环境不放行 localhost：那是开发机才存在的源，而 CORS 这里 credentials: true，
+ * 放行等于让「本机任意网页」跨域带上用户 cookie。跨域部署请显式设 WEB_ORIGIN。
+ */
+export function allowedOriginsFor(cfg: { nodeEnv: string; webOrigin: string }): Set<string> {
+  const isProd = cfg.nodeEnv === 'production';
+  const allowed = new Set(TAURI_ORIGINS);
+  if (!isProd) for (const o of LOCAL_DEV_ORIGINS) allowed.add(o);
+  if (cfg.webOrigin && !(isProd && LOCAL_DEV_ORIGINS.includes(cfg.webOrigin))) {
+    allowed.add(cfg.webOrigin);
+  }
+  return allowed;
+}
+
 function redactSensitiveUrl(url: string | undefined): string {
   if (!url) return '';
   // 仅处理含 query string 的 URL
@@ -66,24 +99,15 @@ export function createApp(): Application {
   );
 
   // CORS
-  // 只允许配置的 webOrigin 与已知本地开发端点
-  const allowedOrigins = [
-    config.webOrigin,
-    'http://localhost:5173',
-    'http://localhost:1420',
-    'http://127.0.0.1:5173',
-    'http://127.0.0.1:1420',
-    'tauri://localhost', // Tauri 桌面客户端生产模式（mac/Linux）
-    'https://tauri.localhost', // Tauri v1 桌面客户端生产模式（HTTPS 写法）
-    'http://tauri.localhost', // Tauri v2 桌面客户端生产模式（Windows WebView2 实际源）
-  ];
+  // 只允许配置的 webOrigin、已知本地开发端点与桌面端 origin（见 allowedOriginsFor）。
+  const allowedOrigins = allowedOriginsFor(config);
   app.use(
     cors({
       origin(origin, cb) {
         // 允许同源、无 Origin（如 curl、小程序原生请求）和已知白名单。
         // 不放行时回 cb(null, false)：跨域响应不带 CORS 头即可，
         // 抛 Error 会冒泡到错误处理中间件、把一次策略拒绝变成 500。
-        cb(null, !origin || allowedOrigins.includes(origin));
+        cb(null, !origin || allowedOrigins.has(origin));
       },
       credentials: true,
       methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
@@ -213,6 +237,22 @@ export function createApp(): Application {
     })
   );
   app.use('/api/v1', serverConfigRouter);
+
+  // 运维管理台（/api/v1/admin/*）：独立 ADMIN_TOKEN 鉴权，与用户 JWT 无关。
+  // 单独限流（10/min/IP）防 token 爆破——管理台权限横跨全部用户，
+  // 不能借用「登录失败 20 次/15min」那个桶（那是给主密码爆破防护的）。
+  app.use(
+    '/api/v1/admin',
+    rateLimit({
+      windowMs: 60_000,
+      limit: config.adminRateLimit,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      message: { error: 'too_many_admin_attempts', message: '尝试过于频繁，请稍后再试' },
+    })
+  );
+  app.use('/api/v1/admin', adminAuthMiddleware);
+  app.use('/api/v1', adminRouter);
 
   // 诊断上报接收（OBS-R03，见 routes/diagnostics.ts）：崩溃多发生在鉴权链路,
   // 接收端必须匿名可达;单独限流 10/min/IP 防滥用。查看/清空在鉴权后注册。

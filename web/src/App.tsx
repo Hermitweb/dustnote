@@ -43,6 +43,9 @@ const SharesManager = lazy(() =>
 const AdminConfig = lazy(() =>
   import('./components/AdminConfig').then((m) => ({ default: m.AdminConfig }))
 );
+const AdminConsole = lazy(() =>
+  import('./components/AdminConsole').then((m) => ({ default: m.AdminConsole }))
+);
 const ImportExportDialog = lazy(() =>
   import('./components/ImportExportDialog').then((m) => ({ default: m.ImportExportDialog }))
 );
@@ -112,6 +115,7 @@ function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showShares, setShowShares] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
+  const [showOps, setShowOps] = useState(false);
   const [showQuickCapture, setShowQuickCapture] = useState(false);
   const [showImportExport, setShowImportExport] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
@@ -436,6 +440,14 @@ function App() {
             {mode === 'online' && (
               <>
                 <button
+                  onClick={() => setShowOps(true)}
+                  className="rounded p-1.5 text-surface-muted hover:bg-surface-bg"
+                  title={t('admin.ops_title')}
+                  aria-label={t('admin.ops_title')}
+                >
+                  <Icon name="briefcase" />
+                </button>
+                <button
                   onClick={() => setShowAdmin(true)}
                   className="rounded p-1.5 text-surface-muted hover:bg-surface-bg"
                   title={t('admin.title')}
@@ -498,6 +510,13 @@ function App() {
         <Suspense fallback={null}>
           <FocusLock returnFocus>
             <AdminConfig onClose={() => setShowAdmin(false)} />
+          </FocusLock>
+        </Suspense>
+      )}
+      {showOps && (
+        <Suspense fallback={null}>
+          <FocusLock returnFocus>
+            <AdminConsole onClose={() => setShowOps(false)} />
           </FocusLock>
         </Suspense>
       )}

@@ -147,11 +147,15 @@ export async function pruneOldBackups(): Promise<{ deleted: number; kept: number
   return { deleted: toDelete.length, kept: backups.length - toDelete.length };
 }
 
-/** 完整的备份流程：备份 + 清理 */
-export async function runBackup(): Promise<void> {
+/**
+ * 完整的备份流程：备份 + 清理
+ * @returns 本次备份文件路径（明文 .sqlite 或加密 .sqlite.enc）
+ */
+export async function runBackup(): Promise<string> {
   try {
-    await backupDatabase();
+    const path = await backupDatabase();
     await pruneOldBackups();
+    return path;
   } catch (err) {
     logger.error({ err }, '备份失败');
     throw err;
