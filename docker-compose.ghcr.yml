@@ -46,8 +46,9 @@ services:
       - BACKUP_ENCRYPTION_KEY=${BACKUP_ENCRYPTION_KEY:-}
       - WEB_ORIGIN=${WEB_ORIGIN:-http://localhost}
       - SERVER_VERSION=${SERVER_VERSION:-2.5.54}
-      # 必填：未设置时 compose 直接报错，避免容器起来后才崩在 config-validate
-      - JWT_SECRET=${JWT_SECRET:?请在 .env 中设置 JWT_SECRET（≥32 字符随机串）}
+      # 必填：未设置时 compose 直接报错，避免容器起来后才崩在 config-validate。
+      # 1Panel 里这个值填在编排的「环境变量」文本框；命令行部署填在 .env。
+      - JWT_SECRET=${JWT_SECRET:?请设置 JWT_SECRET（≥32 字符随机串；1Panel 填在编排的「环境变量」里，命令行填在 .env）}
       - TRUST_PROXY=${TRUST_PROXY:-1}
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - MIN_CLIENT_VERSION=${MIN_CLIENT_VERSION:-2.0.2}
@@ -55,7 +56,11 @@ services:
       - FORCE_UPDATE_VERSION=${FORCE_UPDATE_VERSION:-}
       - EOL_DATE_FOR_V0=${EOL_DATE_FOR_V0:-}
     env_file:
-      - .env
+      # required: false 是给 1Panel 用的：创建编排时它先拿「环境变量」文本框做一次
+      # docker compose config 校验，那一刻 .env 还没落盘，硬性要求该文件会让校验直接失败。
+      # 文件存在时照常注入全部变量（ADMIN_TOKEN 等可选配置仍从 .env 进来）。
+      - path: .env
+        required: false
     healthcheck:
       test: ['CMD', 'curl', '-f', 'http://localhost:3210/api/v1/health']
       interval: 30s
