@@ -17,12 +17,36 @@
 
 ## 端点清单
 
-共 **56** 条路由：公开 12 条、需 access token 44 条。认证=公开 指不要求 access token，但仍受客户端头校验与限流约束。
+共 **80** 条路由：公开 36 条、需 access token 44 条。认证=公开 指不要求 access token，但仍受客户端头校验与限流约束。
 
 | 方法 | 路径 | 认证 | 所属路由 |
 | --- | --- | --- | --- |
 | GET | `/api/v1/account/export` | 需要 | accountRouter |
 | DELETE | `/api/v1/account` | 需要 | accountRouter |
+| GET | `/api/v1/admin/audit` | 公开 | adminRouter |
+| POST | `/api/v1/admin/backups/:name/restore` | 公开 | adminRouter |
+| POST | `/api/v1/admin/backups/:name/verify` | 公开 | adminRouter |
+| DELETE | `/api/v1/admin/backups/:name` | 公开 | adminRouter |
+| GET | `/api/v1/admin/backups/:name` | 公开 | adminRouter |
+| GET | `/api/v1/admin/backups` | 公开 | adminRouter |
+| POST | `/api/v1/admin/backups` | 公开 | adminRouter |
+| GET | `/api/v1/admin/config/server-endpoint` | 公开 | adminRouter |
+| POST | `/api/v1/admin/config/server-endpoint` | 公开 | adminRouter |
+| GET | `/api/v1/admin/config/update-policy` | 公开 | adminRouter |
+| POST | `/api/v1/admin/config/update-policy` | 公开 | adminRouter |
+| GET | `/api/v1/admin/config` | 公开 | adminRouter |
+| DELETE | `/api/v1/admin/diagnostics` | 公开 | adminRouter |
+| GET | `/api/v1/admin/diagnostics` | 公开 | adminRouter |
+| POST | `/api/v1/admin/maintenance` | 公开 | adminRouter |
+| GET | `/api/v1/admin/metrics` | 公开 | adminRouter |
+| GET | `/api/v1/admin/overview` | 公开 | adminRouter |
+| POST | `/api/v1/admin/server/restart` | 公开 | adminRouter |
+| POST | `/api/v1/admin/shares/:id/revoke` | 公开 | adminRouter |
+| GET | `/api/v1/admin/shares` | 公开 | adminRouter |
+| POST | `/api/v1/admin/users/:id/devices/:deviceId/revoke` | 公开 | adminRouter |
+| DELETE | `/api/v1/admin/users/:id` | 公开 | adminRouter |
+| GET | `/api/v1/admin/users/:id` | 公开 | adminRouter |
+| GET | `/api/v1/admin/users` | 公开 | adminRouter |
 | POST | `/api/v1/auth/2fa/disable` | 需要 | authRouter |
 | POST | `/api/v1/auth/2fa/enable` | 需要 | authRouter |
 | POST | `/api/v1/auth/2fa/setup` | 需要 | authRouter |
@@ -78,7 +102,7 @@
 | POST | `/api/v1/templates` | 需要 | templatesRouter |
 | GET | `/api/v1/update-manifest` | 公开 | updateManifestRouter |
 
-关于 docs/openapi.yaml：它当前描述 13 个 path 分组，与上表 56 条中的 20 条对得上。未覆盖部分是**已知缺口**：补齐要逐个核对真实响应体，凑数只会得到一份看起来完整的假文档。
+关于 docs/openapi.yaml：它当前描述 13 个 path 分组，与上表 80 条中的 20 条对得上。未覆盖部分是**已知缺口**：补齐要逐个核对真实响应体，凑数只会得到一份看起来完整的假文档。
 
 ## 错误响应
 
