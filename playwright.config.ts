@@ -43,6 +43,10 @@ export default defineConfig({
         DB_PATH: './data/e2e.db',
         JWT_SECRET: 'e2e-only-test-secret-not-used-anywhere-else-0123456789',
         LOG_LEVEL: 'warn',
+        // 服务端运维管理台用例：没有 ADMIN_TOKEN 时 /admin/* 一律 503，界面进不去。
+        // 限流调高：用例会在同一分钟内连续点多个页签，默认 10/min 会被自己撞上。
+        ADMIN_TOKEN: 'e2e-admin-token-0123456789',
+        ADMIN_RATE_LIMIT: '1000',
       },
     },
     {
