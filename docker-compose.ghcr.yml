@@ -1,42 +1,27 @@
 # DustNote 预构建镜像部署（镜像来自 GitHub Container Registry）
 #
-# 与 docker-compose.yml 的区别：**不本地构建**，直接拉 ghcr.io 上发布的镜像。
-# 适合没有构建环境 / 希望「更新 = 从 GitHub 拉新镜像」的服务器（含 1Panel 编排）。
+# 不本地构建，直接拉 ghcr.io 上的发布镜像；更新 = 从 GitHub 取新镜像。
+# 1Panel 编排：把本文件全文粘进 compose 编辑器，「环境变量」文本框填 env 清单，
+# 勾选「拉取镜像」后创建/启动。
 #
-# 更新（每次都从 GitHub 取）：
-#   bash deploy/update-ghcr.sh            # 查 GitHub 最新 release → 改 .env → pull → 重建 → 校验
-#   # 手动等价操作：
-#   #   改 .env 的 IMAGE_TAG / SERVER_VERSION 为目标版本
-#   #   docker compose -f docker-compose.ghcr.yml pull
-#   #   docker compose -f docker-compose.ghcr.yml up -d
-#
-# 镜像 tag：IMAGE_TAG 决定拉哪个 tag（默认 latest；发布工作流同时推 <版本号>、v<版本号>、latest）。
-# 容器对外报告的版本号由 SERVER_VERSION 决定（必须与镜像一致，拨测会比对 health.version）。
+# 镜像 tag：IMAGE_TAG（默认 latest；发版会推 <版本号>、v<版本号>、latest）。
+# 容器自报版本：SERVER_VERSION（必须与镜像一致，拨测会比对 health.version）。
 # 本仓库镜像是公开的，匿名可拉；私有化后需先 docker login ghcr.io。
-#
-# 首次部署：
-#   cp .env.example .env && 编辑 .env（至少填 JWT_SECRET、WEB_ORIGIN、SERVER_VERSION）
-#   docker compose -f docker-compose.ghcr.yml up -d
 services:
   dustnote:
     image: ghcr.io/hermitweb/dustnote:${IMAGE_TAG:-latest}
-    # 每次 up 都先向 registry 校验/拉取镜像：即使 tag 没变（如 latest），也不会拿本机旧层凑合。
+    # 每次 up 都先向 registry 校验/拉取镜像
     pull_policy: always
     container_name: dustnote
     restart: unless-stopped
-    # 资源上限（M8）：scrypt(N=2^17) 每次验证瞬时分配 ~128MB，无上限时被多 IP 扫描可把宿主内存打穿。
     mem_limit: 1g
     memswap_limit: 1g
     ports:
-      # 宿主侧只绑回环：公网流量一律走前置反代（TLS/HSTS/强制跳转在那层收口）。
-      # 与 docker-compose.yml 的 R1 收口一致；同机反代与本机访问不受影响。
+      # 只绑回环：公网流量一律走前置反代（TLS/HSTS/强制跳转在那层收口）
       - '${PORT_BIND:-127.0.0.1}:${PORT:-8080}:8080'
     volumes:
-      # 持久化 SQLite 数据库（一体化镜像数据目录为 /app/server/data）
       - dustnote-data:/app/server/data
-      # 持久化自动备份（BACKUP_DIR=/app/server/backups）
       - dustnote-backups:/app/server/backups
-      # 安装包托管目录：宿主放置当前版本产物，nginx 经 /downloads/ 静态伺服
       - /opt/dustnote-downloads:/app/web-dist/downloads:ro
     environment:
       - NODE_ENV=production
@@ -46,9 +31,8 @@ services:
       - BACKUP_ENCRYPTION_KEY=${BACKUP_ENCRYPTION_KEY:-}
       - WEB_ORIGIN=${WEB_ORIGIN:-http://localhost}
       - SERVER_VERSION=${SERVER_VERSION:-2.5.54}
-      # 必填：未设置时 compose 直接报错，避免容器起来后才崩在 config-validate。
-      # 1Panel 里这个值填在编排的「环境变量」文本框；命令行部署填在 .env。
-      - JWT_SECRET=${JWT_SECRET:?请设置 JWT_SECRET（≥32 字符随机串；1Panel 填在编排的「环境变量」里，命令行填在 .env）}
+      # 必填：1Panel 填在编排的「环境变量」文本框，命令行部署填在 .env
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set (>=32 chars)}
       - TRUST_PROXY=${TRUST_PROXY:-1}
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - MIN_CLIENT_VERSION=${MIN_CLIENT_VERSION:-2.0.2}
@@ -56,9 +40,8 @@ services:
       - FORCE_UPDATE_VERSION=${FORCE_UPDATE_VERSION:-}
       - EOL_DATE_FOR_V0=${EOL_DATE_FOR_V0:-}
     env_file:
-      # required: false 是给 1Panel 用的：创建编排时它先拿「环境变量」文本框做一次
-      # docker compose config 校验，那一刻 .env 还没落盘，硬性要求该文件会让校验直接失败。
-      # 文件存在时照常注入全部变量（ADMIN_TOKEN 等可选配置仍从 .env 进来）。
+      # required: false：1Panel 创建编排时会先拿「环境变量」内容做 docker compose
+      # config 校验，那一刻 .env 还没落盘；文件存在时照常注入全部变量。
       - path: .env
         required: false
     healthcheck:
