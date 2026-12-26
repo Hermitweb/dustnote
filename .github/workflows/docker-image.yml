@@ -44,7 +44,7 @@ jobs:
   build-and-push:
     name: Build & Push Docker Image
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
         with:
@@ -72,6 +72,7 @@ jobs:
             TAGS="ghcr.io/${OWNER}/dustnote:edge"$'\n'"ghcr.io/${OWNER}/dustnote:sha-${SHA}"
             {
               echo "version=edge"
+              echo "platforms=linux/amd64"
               echo "tags<<EOF"
               echo "$TAGS"
               echo "EOF"
@@ -97,6 +98,7 @@ jobs:
           fi
           {
             echo "version=$VER"
+            echo "platforms=linux/amd64,linux/arm64"
             echo "tags<<EOF"
             echo "$TAGS"
             echo "EOF"
@@ -117,7 +119,8 @@ jobs:
           # 与 docker-compose.ghcr.yml / docker-compose.yml 的部署形态一致。
           file: Dockerfile
           push: true
-          platforms: linux/amd64,linux/arm64
+          # 正式版双架构；edge 只出 amd64（服务器是 x86，qemu 编 arm64 太慢，容易超时）
+          platforms: ${{ steps.meta.outputs.platforms }}
           tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
