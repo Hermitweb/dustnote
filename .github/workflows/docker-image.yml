@@ -1,0 +1,97 @@
+# 发布镜像（ghcr.io）：把每个版本打成可直接 `docker pull` 的镜像，
+# 供 docker-compose.ghcr.yml / deploy/update-ghcr.sh 在服务器上「从 GitHub 更新」。
+#
+# 为什么单独一份，而不是并进 ci.yml 的那个 docker job：
+#   - 镜像要带**版本号**（:2.5.54 / :v2.5.54），版本号的权威来源是 tag，不是 main 上的
+#     package.json。ci.yml 的 job 只在 main 上跑，只能产出 :latest —— 用它当版本号会
+#     「版本号说了谎」，回滚时也就没有可钉的旧 tag（operations-runbook §7.2 依赖它）。
+#   - 顺带把「每次 push main 都重建 amd64+arm64」这条成本去掉：镜像只在发版时构建一次。
+#
+# 规则：
+#   - tag 推送才移动 :latest；workflow_dispatch 补推旧版本只写版本 tag，避免把 latest 往回拨。
+#   - tag 必须与 package.json 的 version 一致，否则拒绝推 —— 镜像 tag 与容器里自报的版本
+#     必须能对上，否则状态页拨测（比较 health.version 与仓库版本）会得到假结果。
+name: Docker Image
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+  # 补推：给已经发布过、但当时还没有本 workflow 的 tag（如 v2.5.54）补一个镜像。
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要构建镜像的已有 tag（如 v2.5.54）'
+        required: true
+        type: string
+
+concurrency:
+  # 同一版本的镜像不并发构建：两次 buildx 同时推同一 tag 会让 digest 说不清是谁的
+  group: docker-image-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    name: Build & Push Docker Image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # dispatch 时按输入的 tag 取源码；tag 推送时就是该 tag 本身
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Resolve version and tags
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          PUSHED_TAG: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-$PUSHED_TAG}"
+          VER="${TAG#v}"
+          if ! [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::tag 格式非法: $TAG（需要 vX.Y.Z）"
+            exit 1
+          fi
+          PKG=$(node -p "require('./package.json').version")
+          if [ "$VER" != "$PKG" ]; then
+            echo "::error::tag $TAG 与 package.json 版本 $PKG 不一致，拒绝推送镜像"
+            exit 1
+          fi
+          # 仓库名必须全小写（owner "Hermitweb" 经 tolower 转换）
+          OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
+          TAGS="ghcr.io/${OWNER}/dustnote:${VER}"$'\n'"ghcr.io/${OWNER}/dustnote:v${VER}"
+          if [ "$EVENT_NAME" = "push" ]; then
+            TAGS="${TAGS}"$'\n'"ghcr.io/${OWNER}/dustnote:latest"
+          fi
+          {
+            echo "version=$VER"
+            echo "tags<<EOF"
+            echo "$TAGS"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "将推送的 tag:"
+          echo "$TAGS"
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v5
+        with:
+          context: .
+          # 根 Dockerfile = web 静态资源 + API + nginx 的一体镜像，
+          # 与 docker-compose.ghcr.yml / docker-compose.yml 的部署形态一致。
+          file: Dockerfile
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

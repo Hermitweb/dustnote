@@ -100,6 +100,70 @@ docker compose logs -f caddy
 
 > Caddy 会在首次启动时自动申请证书，请确保域名 DNS 已指向服务器 IP。
 
+## 预构建镜像部署（ghcr.io，从 GitHub 更新）
+
+服务器不想本地构建时用 `docker-compose.ghcr.yml`：镜像来自 GitHub Container Registry，
+每次更新都从 GitHub 拉取。
+
+```bash
+# 首次：准备 .env（至少填 JWT_SECRET / WEB_ORIGIN / SERVER_VERSION）
+cp .env.example .env
+
+# 启动（拉 ghcr.io/hermitweb/dustnote:<IMAGE_TAG>，默认 latest）
+docker compose -f docker-compose.ghcr.yml pull
+docker compose -f docker-compose.ghcr.yml up -d
+
+# 更新：查 GitHub 最新 release → 改 .env → pull → 重建 → 校验 health 版本
+bash deploy/update-ghcr.sh
+bash deploy/update-ghcr.sh --check     # 只看有没有新版本
+bash deploy/update-ghcr.sh 2.5.55      # 指定版本（回滚也用它）
+```
+
+- 镜像由 `.github/workflows/docker-image.yml` 在 tag 推送时构建（amd64 + arm64），
+  推 `<版本号>`、`v<版本号>`、`latest`；tag 必须与 `package.json` 版本一致。
+- `.env` 里 `IMAGE_TAG` 决定拉哪个 tag，`SERVER_VERSION` 决定容器自报的版本；
+  更新脚本会把两者一起改成目标版本，起不来时自动回滚并重建旧容器。
+- 更新前会校验目标 tag 在 ghcr.io 上确实存在，避免「版本号已改、镜像还没推」时白停机。
+- 1Panel 面板用户见下一节「1Panel 编排部署」。
+
+## 1Panel 编排部署
+
+1Panel 的「容器 → 编排」可以直接跑 `docker-compose.ghcr.yml`：面板会把对话框里的
+「环境变量」文本框写进编排目录下的 `.env`，compose 的 `${...}` 插值与 `env_file` 都读它。
+
+1. **容器 → 编排 → 创建编排**
+2. **名称**：`dustnote`；**路径**保持默认（`/opt/1panel/docker/compose/dustnote`）
+3. **Compose 内容**：粘贴 `docker-compose.ghcr.yml` 全文
+4. **环境变量**：粘贴下面这份（`JWT_SECRET` 必须换成 `openssl rand -base64 48` 的输出，
+   占位值会被服务端拒绝启动）
+
+   ```ini
+   IMAGE_TAG=2.5.54
+   SERVER_VERSION=2.5.54
+   PORT_BIND=127.0.0.1
+   PORT=8080
+   WEB_ORIGIN=https://napi.iniess.cn
+   JWT_SECRET=<openssl rand -base64 48 的输出>
+   BACKUP_ENCRYPTION_KEY=
+   TRUST_PROXY=1
+   LOG_LEVEL=info
+   RECOMMENDED_CLIENT_VERSION=2.5.54
+   ```
+
+5. 勾选「拉取镜像」，创建后启动
+
+**反向代理与证书**：1Panel 的 OpenResty 是 host 网络（`network_mode: host`），
+在「网站 → 创建网站 → 反向代理」把代理目标填 `http://127.0.0.1:8080` 即可；证书在
+网站设置里申请 Let's Encrypt，并打开「强制 HTTPS」（即 80 → 301 收口）。
+容器端口保持只绑回环，不要改成 `0.0.0.0`。
+
+**更新**：编排 → 编辑 → 把 `IMAGE_TAG` 与 `SERVER_VERSION`（以及 `RECOMMENDED_CLIENT_VERSION`）
+改成新版本号 → 保存 → 启动（或「重建」并勾选拉取镜像）。`pull_policy: always` 保证
+即使 tag 没变也会向 GitHub 校验镜像；目标 tag 在 ghcr.io 上不存在时拉取会直接失败报错。
+
+> 若面板版本较老、创建对话框没有「环境变量」字段：用「文件」在编排目录下新建
+> `.env`，内容同上，再点启动。
+
 ## 环境变量
 
 | 变量             | 默认值                 | 说明                                    |

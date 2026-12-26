@@ -1,0 +1,73 @@
+# DustNote 预构建镜像部署（镜像来自 GitHub Container Registry）
+#
+# 与 docker-compose.yml 的区别：**不本地构建**，直接拉 ghcr.io 上发布的镜像。
+# 适合没有构建环境 / 希望「更新 = 从 GitHub 拉新镜像」的服务器（含 1Panel 编排）。
+#
+# 更新（每次都从 GitHub 取）：
+#   bash deploy/update-ghcr.sh            # 查 GitHub 最新 release → 改 .env → pull → 重建 → 校验
+#   # 手动等价操作：
+#   #   改 .env 的 IMAGE_TAG / SERVER_VERSION 为目标版本
+#   #   docker compose -f docker-compose.ghcr.yml pull
+#   #   docker compose -f docker-compose.ghcr.yml up -d
+#
+# 镜像 tag：IMAGE_TAG 决定拉哪个 tag（默认 latest；发布工作流同时推 <版本号>、v<版本号>、latest）。
+# 容器对外报告的版本号由 SERVER_VERSION 决定（必须与镜像一致，拨测会比对 health.version）。
+# 本仓库镜像是公开的，匿名可拉；私有化后需先 docker login ghcr.io。
+#
+# 首次部署：
+#   cp .env.example .env && 编辑 .env（至少填 JWT_SECRET、WEB_ORIGIN、SERVER_VERSION）
+#   docker compose -f docker-compose.ghcr.yml up -d
+services:
+  dustnote:
+    image: ghcr.io/hermitweb/dustnote:${IMAGE_TAG:-latest}
+    # 每次 up 都先向 registry 校验/拉取镜像：即使 tag 没变（如 latest），也不会拿本机旧层凑合。
+    pull_policy: always
+    container_name: dustnote
+    restart: unless-stopped
+    # 资源上限（M8）：scrypt(N=2^17) 每次验证瞬时分配 ~128MB，无上限时被多 IP 扫描可把宿主内存打穿。
+    mem_limit: 1g
+    memswap_limit: 1g
+    ports:
+      # 宿主侧只绑回环：公网流量一律走前置反代（TLS/HSTS/强制跳转在那层收口）。
+      # 与 docker-compose.yml 的 R1 收口一致；同机反代与本机访问不受影响。
+      - '${PORT_BIND:-127.0.0.1}:${PORT:-8080}:8080'
+    volumes:
+      # 持久化 SQLite 数据库（一体化镜像数据目录为 /app/server/data）
+      - dustnote-data:/app/server/data
+      # 持久化自动备份（BACKUP_DIR=/app/server/backups）
+      - dustnote-backups:/app/server/backups
+      # 安装包托管目录：宿主放置当前版本产物，nginx 经 /downloads/ 静态伺服
+      - /opt/dustnote-downloads:/app/web-dist/downloads:ro
+    environment:
+      - NODE_ENV=production
+      - PORT=3210
+      - DB_PATH=/app/server/data/dustnote.db
+      - BACKUP_DIR=/app/server/backups
+      - BACKUP_ENCRYPTION_KEY=${BACKUP_ENCRYPTION_KEY:-}
+      - WEB_ORIGIN=${WEB_ORIGIN:-http://localhost}
+      - SERVER_VERSION=${SERVER_VERSION:-2.5.54}
+      # 必填：未设置时 compose 直接报错，避免容器起来后才崩在 config-validate
+      - JWT_SECRET=${JWT_SECRET:?请在 .env 中设置 JWT_SECRET（≥32 字符随机串）}
+      - TRUST_PROXY=${TRUST_PROXY:-1}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - MIN_CLIENT_VERSION=${MIN_CLIENT_VERSION:-2.0.2}
+      - RECOMMENDED_CLIENT_VERSION=${RECOMMENDED_CLIENT_VERSION:-2.5.54}
+      - FORCE_UPDATE_VERSION=${FORCE_UPDATE_VERSION:-}
+      - EOL_DATE_FOR_V0=${EOL_DATE_FOR_V0:-}
+    env_file:
+      - .env
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:3210/api/v1/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+volumes:
+  dustnote-data:
+  dustnote-backups:

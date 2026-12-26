@@ -480,6 +480,8 @@ jobs:
 
           # 3. Docker 与编排文件
           cp docker-compose.yml "$STAGE/"
+          # 预构建镜像部署：不构建、直接拉 ghcr.io 发布镜像（deploy/update-ghcr.sh 配套）
+          cp docker-compose.ghcr.yml "$STAGE/"
           cp Dockerfile "$STAGE/"
           cp .env.example "$STAGE/"
           cp .dockerignore "$STAGE/"
@@ -521,9 +523,10 @@ jobs:
           #     动因是同类事故的既有形态——Dockerfile 的 COPY 白名单漏文件时 CI 全绿、部署必挂；
           #     这里管的是"部署包"这一层的同类盲区。
           MISSING=0
-          for f in docker-compose.yml Dockerfile .env.example VERSION \
+          for f in docker-compose.yml docker-compose.ghcr.yml Dockerfile .env.example VERSION \
             deploy/monitoring/compose.monitoring.yml deploy/monitoring/bridge.mjs \
-            deploy/monitoring/prometheus.yml deploy/upgrade.sh scripts/alert-drill.sh; do
+            deploy/monitoring/prometheus.yml deploy/upgrade.sh deploy/update-ghcr.sh \
+            scripts/alert-drill.sh; do
             if [ ! -f "$STAGE/$f" ]; then echo "::error::部署包缺 $f"; MISSING=1; fi
           done
           [ "$MISSING" = 0 ] || exit 1

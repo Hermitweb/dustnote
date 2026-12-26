@@ -31,6 +31,8 @@ const SEP = String.fromCharCode(92); // 路径分隔符，测试里也用它
 export const SCAN_DIRS = ['server/src', 'server/scripts', 'scripts', 'deploy'];
 export const SCAN_FILES = [
   'docker-compose.yml',
+  // 预构建镜像部署（ghcr.io）：与主栈同一份 .env，变量清单必须一起核对
+  'docker-compose.ghcr.yml',
   'Dockerfile',
   'deploy/Caddyfile',
   'deploy/nginx.conf',
@@ -151,7 +153,13 @@ export const SCOPES = [
     name: '主栈',
     manifest: '.env.example',
     dirs: ['server/src', 'server/scripts', 'scripts'],
-    files: ['docker-compose.yml', 'Dockerfile', 'deploy/Caddyfile', 'deploy/nginx.conf'],
+    files: [
+      'docker-compose.yml',
+      'docker-compose.ghcr.yml',
+      'Dockerfile',
+      'deploy/Caddyfile',
+      'deploy/nginx.conf',
+    ],
     // deploy 根下的脚本属于主栈，但 deploy/monitoring 属于监控栈
     fileFilter: (f) => !f.startsWith('deploy' + SEP + 'monitoring'),
   },

@@ -545,41 +545,9 @@ jobs:
           path: mobile/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: warn
 
-  docker:
-    name: Build & Push Docker Image
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    needs: [build-server]
-    if: github.ref == 'refs/heads/main'
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v5
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Lowercase owner
-        id: owner_lc
-        run: echo "owner_lc=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
-      - uses: docker/build-push-action@v5
-        with:
-          context: .
-          # 根 Dockerfile = web 静态资源 + API + nginx 的一体镜像，
-          # 与 README/docker-compose 的一键部署一致。server/Dockerfile 是仅 API 的变体。
-          file: Dockerfile
-          push: true
-          platforms: linux/amd64,linux/arm64
-          # 仓库名必须全小写（owner "Hermitweb" 经 tolower 转换）
-          tags: |
-            ghcr.io/${{ steps.owner_lc.outputs.owner_lc }}/dustnote:latest
-            ghcr.io/${{ steps.owner_lc.outputs.owner_lc }}/dustnote:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+  # 镜像构建已移到独立的 .github/workflows/docker-image.yml（tag 推送时构建并推
+  # 版本 tag + latest）。这里不再构建：main 上每次 push 都重建 amd64+arm64 镜像既贵，
+  # 又只能得到 :latest —— 没有可钉的版本号，回滚与「从 GitHub 更新」都无从谈起。
 
   e2e-smoke:
     name: E2E (Playwright smoke)
