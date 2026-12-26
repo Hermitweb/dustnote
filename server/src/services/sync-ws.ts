@@ -182,6 +182,11 @@ export function setupSyncWss(httpServer: import('node:http').Server): WebSocketS
   return wss;
 }
 
+/** 当前活跃 WS 连接数（管理台概览用；wss 未初始化时为 0） */
+export function activeConnections(): number {
+  return wss?.clients.size ?? 0;
+}
+
 /** 广播笔记变更（来自 notes 路由） */
 export function broadcastNoteChanged(userId: string, payload: { id: string; op: string }): void {
   const set = clientsByUser.get(userId);
