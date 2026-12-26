@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { config } from '../env.js';
 import { parseSemver, compareSemver } from '@dustnote/shared';
 import { logger } from '../logger.js';
+import { getUpdatePolicy } from '../services/server-policy.js';
 
 const ClientHeadersSchema = z.object({
   version: z.string().min(1).max(64),
@@ -33,6 +34,10 @@ export function versionCheckMiddleware(req: Request, res: Response, next: NextFu
   if (
     p === '/health' ||
     p === '/update-manifest' ||
+    // 管理台有自己的 ADMIN_TOKEN 鉴权（middleware/admin-auth.ts），
+    // 且调用方是浏览器控制台、不会带 X-Client-* 头。此前未跳过这里，
+    // 于是 /admin/* 一律被 400 拦在门外，管理台根本进不去。
+    p.startsWith('/admin') ||
     p === '/auth/status' ||
     p === '/auth/setup' ||
     p === '/auth/unlock' ||
@@ -61,11 +66,13 @@ export function versionCheckMiddleware(req: Request, res: Response, next: NextFu
     return;
   }
 
-  // 注入响应头：所有响应都带这三个版本头
-  res.setHeader('X-Min-Client-Version', config.minClientVersion);
-  res.setHeader('X-Recommended-Client-Version', config.recommendedClientVersion);
-  if (config.forceUpdateVersion) {
-    res.setHeader('X-Force-Update-Version', config.forceUpdateVersion);
+  // 注入响应头：所有响应都带这三个版本头。
+  // 版本政策可在管理台运行期覆盖（server_config > env），见 services/server-policy.ts。
+  const policy = getUpdatePolicy();
+  res.setHeader('X-Min-Client-Version', policy.minClientVersion);
+  res.setHeader('X-Recommended-Client-Version', policy.recommendedClientVersion);
+  if (policy.forceUpdateVersion) {
+    res.setHeader('X-Force-Update-Version', policy.forceUpdateVersion);
   }
   res.setHeader('X-Server-Version', config.serverVersion);
 
@@ -77,8 +84,8 @@ export function versionCheckMiddleware(req: Request, res: Response, next: NextFu
   }
 
   if (
-    config.forceUpdateVersion &&
-    compareSemver(parsed.data.version, config.forceUpdateVersion) < 0
+    policy.forceUpdateVersion &&
+    compareSemver(parsed.data.version, policy.forceUpdateVersion) < 0
   ) {
     logger.warn(
       { clientVersion: parsed.data.version, platform: parsed.data.platform },
@@ -87,22 +94,22 @@ export function versionCheckMiddleware(req: Request, res: Response, next: NextFu
     res.status(410).json({
       error: 'client_version_eol',
       message: '当前版本存在严重问题，请立即升级',
-      forceUpdateVersion: config.forceUpdateVersion,
+      forceUpdateVersion: policy.forceUpdateVersion,
       // LIFE-008/009：不再硬编码占位域名；未配置 DOWNLOAD_PAGE_URL 时指向本站
       updateUrl: config.downloadPageUrl ?? config.webOrigin,
     });
     return;
   }
 
-  if (compareSemver(parsed.data.version, config.minClientVersion) < 0) {
+  if (compareSemver(parsed.data.version, policy.minClientVersion) < 0) {
     logger.warn(
-      { clientVersion: parsed.data.version, min: config.minClientVersion },
+      { clientVersion: parsed.data.version, min: policy.minClientVersion },
       '强制升级（L1）：客户端版本低于最低支持'
     );
     res.status(410).json({
       error: 'client_version_eol',
       message: '当前版本已停止支持，请升级后继续使用',
-      forceUpdateVersion: config.minClientVersion,
+      forceUpdateVersion: policy.minClientVersion,
       updateUrl: config.downloadPageUrl ?? config.webOrigin,
     });
     return;
