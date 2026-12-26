@@ -298,10 +298,8 @@ export default function Folders() {
                 moveTargets.map((f) => (
                   <View key={f.id} className="settings-row" onClick={() => void handleMove(f.id)}>
                     <View className="settings-row-label">
-                      <Text>
-                        {<Icon name={BRANCH_ICON[f.branch ?? 'work'] ?? 'folder'} size={16} />}{' '}
-                        {f.name}
-                      </Text>
+                      <Icon name={BRANCH_ICON[f.branch ?? 'work'] ?? 'folder'} size={16} />
+                      <Text>{f.name}</Text>
                     </View>
                   </View>
                 ))}
@@ -346,13 +344,14 @@ export default function Folders() {
                   {t('folders.top_level')}
                 </Text>
                 {parentCandidates.map((f) => (
-                  <Text
+                  <View
                     key={f.id}
                     className={`folder-chip${parentSel === f.id ? ' folder-chip-active' : ''}`}
                     onClick={() => setParentSel(f.id)}
                   >
-                    <Icon name="folder" size={16} /> {f.name}
-                  </Text>
+                    <Icon name="folder" size={16} />
+                    <Text>{f.name}</Text>
+                  </View>
                 ))}
               </View>
             </View>
@@ -386,10 +385,23 @@ export default function Folders() {
                       {hasChildren ? (
                         <Text className="folder-caret">{isExpanded ? '▼' : '▶'}</Text>
                       ) : null}
-                      <Text className="folder-row-name">
-                        <Icon name="folder" size={16} /> {f.name}
-                        {hasChildren ? ` (${children.length})` : ''}
-                      </Text>
+                      <View
+                        className="folder-row-name"
+                        style={{ display: 'flex', alignItems: 'center', gap: '8rpx' }}
+                      >
+                        <Icon name="folder" size={16} />
+                        <Text
+                          style={{
+                            minWidth: 0,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {f.name}
+                          {hasChildren ? ` (${children.length})` : ''}
+                        </Text>
+                      </View>
                     </View>
                     <View className="folder-row-actions">
                       {(f.depth ?? 1) < MAX_FOLDER_DEPTH && (

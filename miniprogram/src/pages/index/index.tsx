@@ -901,9 +901,10 @@ function IndexBody() {
             <ScrollView scrollX className="folder-tabs" enhanced showScrollbar={false}>
               <View className="folder-tabs-inner">
                 {subFoldersOf(selectedFolderId, folders as Folder[]).map((f) => (
-                  <Text key={f.id} className="folder-chip" onClick={() => selectFolder(f.id)}>
-                    <Icon name="folder" size={16} /> {f.name}
-                  </Text>
+                  <View key={f.id} className="folder-chip" onClick={() => selectFolder(f.id)}>
+                    <Icon name="folder" size={16} />
+                    <Text>{f.name}</Text>
+                  </View>
                 ))}
               </View>
             </ScrollView>
@@ -938,7 +939,7 @@ function IndexBody() {
             >
               {t('index.tab_trash')}
             </Text>
-            <Text
+            <View
               className="view-tab-action"
               onClick={async () => {
                 if (!masterKey) {
@@ -1017,8 +1018,9 @@ function IndexBody() {
                 }
               }}
             >
-              <Icon name="archive" size={16} /> {t('index.tab_template')}
-            </Text>
+              <Icon name="archive" size={16} />
+              <Text>{t('index.tab_template')}</Text>
+            </View>
           </View>
         )}
 
@@ -1123,9 +1125,10 @@ function IndexBody() {
                       {n.isFavorite ? t('index.unfavorite') : t('index.favorite')}
                     </Text>
                     {mode === 'online' && (
-                      <Text className="btn btn-sm btn-ghost" onClick={() => void shareFromList(n)}>
-                        <Icon name="link" size={16} /> {t('index.share')}
-                      </Text>
+                      <View className="btn btn-sm btn-ghost" onClick={() => void shareFromList(n)}>
+                        <Icon name="link" size={16} />
+                        <Text>{t('index.share')}</Text>
+                      </View>
                     )}
                     <Text
                       className="btn btn-sm btn-ghost"

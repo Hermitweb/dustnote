@@ -872,13 +872,14 @@ ${text}`
                     {t('editor.backlinks_count', { count: backlinks.length })}
                   </Text>
                   {backlinks.map((bl) => (
-                    <Text
+                    <View
                       key={bl.id}
                       className="backlink-item"
                       onClick={() => onBacklinkTap(bl.id)}
                     >
-                      <Icon name="note" size={14} /> {bl.title}
-                    </Text>
+                      <Icon name="note" size={14} />
+                      <Text>{bl.title}</Text>
+                    </View>
                   ))}
                 </View>
               )}
@@ -1004,93 +1005,101 @@ ${text}`
         {menuOpen && (
           <View className="menu-overlay" onClick={() => setMenuOpen(false)}>
             <View className="menu-sheet" onClick={(e) => e.stopPropagation()}>
-              <Text
+              <View
                 className="menu-item"
                 onClick={() => {
                   setMenuOpen(false);
                   void togglePinned();
                 }}
               >
-                <Icon name="pin" size={16} /> {note?.isPinned ? t('editor.unpin') : t('editor.pin')}
-              </Text>
-              <Text
+                <Icon name="pin" size={16} />
+                <Text>{note?.isPinned ? t('editor.unpin') : t('editor.pin')}</Text>
+              </View>
+              <View
                 className="menu-item"
                 onClick={() => {
                   setMenuOpen(false);
                   void toggleFavorite();
                 }}
               >
-                {note?.isFavorite ? t('editor.unfavorite') : t('editor.favorite')}
-              </Text>
-              <Text
+                <Text>{note?.isFavorite ? t('editor.unfavorite') : t('editor.favorite')}</Text>
+              </View>
+              <View
                 className="menu-item"
                 onClick={() => {
                   setMenuOpen(false);
                   onEditTags();
                 }}
               >
-                <Icon name="tag" size={16} /> {t('editor.edit_tags')}
-              </Text>
-              <Text
+                <Icon name="tag" size={16} />
+                <Text>{t('editor.edit_tags')}</Text>
+              </View>
+              <View
                 className="menu-item"
                 onClick={() => {
                   setMenuOpen(false);
                   void onMoveFolder();
                 }}
               >
-                <Icon name="folder" size={16} /> {t('editor.move')}
-              </Text>
-              <Text
+                <Icon name="folder" size={16} />
+                <Text>{t('editor.move')}</Text>
+              </View>
+              <View
                 className="menu-item"
                 onClick={() => {
                   setMenuOpen(false);
                   openApplyTemplate();
                 }}
               >
-                <Icon name="clipboard" size={16} /> {t('editor.apply_template')}
-              </Text>
+                <Icon name="clipboard" size={16} />
+                <Text>{t('editor.apply_template')}</Text>
+              </View>
               {mode === 'online' && (
-                <Text
+                <View
                   className="menu-item"
                   onClick={() => {
                     setMenuOpen(false);
                     void openHistory();
                   }}
                 >
-                  <Icon name="history" size={16} /> {t('editor.history')}
-                </Text>
+                  <Icon name="history" size={16} />
+                  <Text>{t('editor.history')}</Text>
+                </View>
               )}
               {mode === 'online' && (
-                <Text
+                <View
                   className="menu-item"
                   onClick={() => {
                     setMenuOpen(false);
                     openShare();
                   }}
                 >
-                  <Icon name="link" size={16} /> {t('editor.share')}
-                </Text>
+                  <Icon name="link" size={16} />
+                  <Text>{t('editor.share')}</Text>
+                </View>
               )}
               {mode === 'online' && (
-                <Text
+                <View
                   className="menu-item"
                   onClick={() => {
                     setMenuOpen(false);
                     void saveAsTemplate();
                   }}
                 >
-                  <Icon name="archive" size={16} /> {t('editor.save_as_template')}
-                </Text>
+                  <Icon name="archive" size={16} />
+                  <Text>{t('editor.save_as_template')}</Text>
+                </View>
               )}
-              <Text
+              <View
                 className="menu-item menu-item-danger"
                 onClick={() => {
                   setMenuOpen(false);
                   onDelete();
                 }}
               >
-                <Icon name="trash" size={16} /> {t('common.delete')}
-              </Text>
+                <Icon name="trash" size={16} />
+                <Text>{t('common.delete')}</Text>
+              </View>
             </View>
           </View>
         )}

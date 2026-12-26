@@ -343,13 +343,13 @@ export default function ModeSelect() {
             }}
           />
           {testResult && (
-            <Text
-              className={`text-xs mt-s ${testResult.ok ? 'success-text' : 'error-text'}`}
-              style={{ display: 'block' }}
+            <View
+              className={`row text-xs mt-s ${testResult.ok ? 'success-text' : 'error-text'}`}
+              style={{ alignItems: 'center', gap: '6rpx' }}
             >
               {testResult.ok ? <Icon name="check" size={14} /> : <Icon name="close" size={14} />}
-              {testResult.message}
-            </Text>
+              <Text>{testResult.message}</Text>
+            </View>
           )}
           <View className="row mt-m" style={{ justifyContent: 'center', gap: '16rpx' }}>
             <View
