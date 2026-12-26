@@ -6,7 +6,7 @@
  */
 
 import { useTranslation } from 'react-i18next';
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 interface Props {
@@ -15,6 +15,10 @@ interface Props {
   confirmLabel?: string;
   cancelLabel?: string;
   variant?: 'danger' | 'default';
+  /** 确认按钮禁用：用于「必须键入确认串」这类防手滑场景 */
+  confirmDisabled?: boolean;
+  /** 消息下方的附加控件（如确认串输入框） */
+  children?: ReactNode;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -25,6 +29,8 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   variant = 'default',
+  confirmDisabled = false,
+  children,
   onConfirm,
   onCancel,
 }: Props) {
@@ -61,6 +67,7 @@ export function ConfirmDialog({
           {title}
         </h3>
         <p className="mb-4 text-sm text-surface-muted">{message}</p>
+        {children}
         <div className="flex gap-2">
           <button
             onClick={onCancel}
@@ -70,6 +77,7 @@ export function ConfirmDialog({
           </button>
           <button
             onClick={onConfirm}
+            disabled={confirmDisabled}
             className={`flex-1 rounded-lg px-4 py-2 text-sm font-semibold text-on-danger-solid transition-colors ${
               variant === 'danger'
                 ? 'bg-danger-solid hover:bg-danger-solid-hover'
