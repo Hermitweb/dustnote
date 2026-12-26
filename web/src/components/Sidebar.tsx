@@ -93,6 +93,30 @@ export function Sidebar() {
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   // 确认弹窗状态（替代原生 confirm()）
   const [showEmptyTrashConfirm, setShowEmptyTrashConfirm] = useState(false);
+  // 侧栏宽度（可拖动右缘调整，仅桌面端；本机记住，不进 preferences——这是窗口布局不是账号偏好）
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    const saved = Number(localStorage.getItem('dustnote_sidebar_width'));
+    return Number.isFinite(saved) && saved >= 180 && saved <= 380 ? saved : 216;
+  });
+  const sidebarWidthRef = useRef(sidebarWidth);
+  const applySidebarWidth = (w: number) => {
+    const next = Math.min(380, Math.max(180, Math.round(w)));
+    sidebarWidthRef.current = next;
+    setSidebarWidth(next);
+  };
+  const startSidebarResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = sidebarWidthRef.current;
+    const onMove = (ev: PointerEvent) => applySidebarWidth(startW + (ev.clientX - startX));
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      localStorage.setItem('dustnote_sidebar_width', String(sidebarWidthRef.current));
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
   // 批量模式强制展开笔记列表(从文件夹头「选择」进入)
   // 搜索：E2EE 下服务端无法检索密文，必须在客户端对解密后的 notesPlain 做匹配。
   // 大小写不敏感、子串匹配 title/content/tags。空字符串 = 不过滤。
@@ -155,7 +179,7 @@ export function Sidebar() {
       >
         <Icon name="note" size={14} className="flex-none text-text-tertiary" />
         <span
-          className="rail-label truncate"
+          className="rail-label min-w-0 truncate"
           title={plain ? plain.title || t('shares.no_title') : ''}
         >
           {plain ? plain.title || t('shares.no_title') : '...'}
@@ -366,7 +390,8 @@ export function Sidebar() {
         role="navigation"
         aria-label={t('sidebar.title')}
         data-rail=""
-        className="glass-1 fixed inset-y-0 left-0 z-40 flex h-full w-[216px] max-w-[85vw] flex-col border-r border-surface-border bg-surface-card lg:static lg:z-auto lg:max-w-none"
+        style={{ '--sb-w': `${sidebarWidth}px` } as React.CSSProperties}
+        className="glass-1 fixed inset-y-0 left-0 z-40 flex h-full w-[var(--sb-w)] max-w-[85vw] flex-col border-r border-surface-border bg-surface-card lg:relative lg:z-auto lg:max-w-none"
       >
         {/* 顶栏 */}
         <div className="border-b border-surface-border p-4">
@@ -575,7 +600,7 @@ export function Sidebar() {
                         ) : (
                           <Icon name="folder" size={14} className="flex-none text-text-tertiary" />
                         )}
-                        <span className="rail-label truncate" title={f.name}>
+                        <span className="rail-label min-w-0 truncate" title={f.name}>
                           {f.name}
                         </span>
                         {/* 计数右对齐 tabular-nums；hover 这一行时让位给行内操作，一行不同时塞三样 */}
@@ -688,7 +713,7 @@ export function Sidebar() {
                                       className="flex-none text-text-tertiary"
                                     />
                                   )}
-                                  <span className="rail-label truncate" title={c.name}>
+                                  <span className="rail-label min-w-0 truncate" title={c.name}>
                                     {c.name}
                                   </span>
                                   {subNotes.length > 0 && (
@@ -731,7 +756,7 @@ export function Sidebar() {
                       aria-label={t('editor.unfiled')}
                       data-rail-label={t('editor.unfiled')}
                     >
-                      <span className="rail-label truncate">
+                      <span className="rail-label min-w-0 truncate">
                         <IconText k="editor.unfiled" label={t('editor.unfiled')} />
                       </span>
                       <span className="ml-auto text-xs tabular-nums text-text-secondary">
@@ -905,7 +930,7 @@ export function Sidebar() {
                   }`}
                 >
                   <Icon name={labelIcon(d.k) ?? 'note'} size={14} className="flex-none" />
-                  <span className="rail-label truncate">
+                  <span className="rail-label min-w-0 truncate">
                     {t(d.k)}
                     {d.mode === 'trash' && trashCount > 0 ? ` (${trashCount})` : ''}
                   </span>
@@ -959,6 +984,18 @@ export function Sidebar() {
             onCancel={() => setShowEmptyTrashConfirm(false)}
           />
         )}
+        {/* 右缘拖动条：桌面端调侧栏宽度（双击复位 216px）；移动端抽屉保持固定宽度 */}
+        <button
+          type="button"
+          aria-label={t('sidebar.resize_width')}
+          title={t('sidebar.resize_width')}
+          onPointerDown={startSidebarResize}
+          onDoubleClick={() => {
+            applySidebarWidth(216);
+            localStorage.setItem('dustnote_sidebar_width', '216');
+          }}
+          className="absolute inset-y-0 right-0 z-10 hidden w-1.5 cursor-col-resize touch-none border-0 bg-transparent p-0 hover:bg-accent-soft/60 lg:block"
+        />
       </aside>
       <RailLabelTip root={railRef} />
 
