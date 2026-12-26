@@ -98,7 +98,7 @@ export function Overview() {
           {recent.map(({ row, plain }) => (
             <li key={row.id}>
               <button
-                onClick={() => selectNote(row.id)}
+                onClick={() => selectNote(row.id, { preview: true })}
                 className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-bg"
               >
                 <Icon

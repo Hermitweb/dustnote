@@ -76,6 +76,12 @@ export interface DataSlice {
    * 投放目标改成导航轨的文件夹行，见 §2.1「合并的代价与对策」）。
    */
   dragNoteId: string | null;
+  /**
+   * 下一次进入详情时用预览模式。概览列表是「回来看一眼」的场景，
+   * 点开默认进编辑会把正文变成可误触的输入框；由 selectNote 的 preview 选项置位，
+   * Editor 消费后立刻复位。
+   */
+  openNoteInPreview: boolean;
 
   loadAll: () => Promise<void>;
   /**
@@ -94,7 +100,7 @@ export interface DataSlice {
   ) => Promise<void>;
   moveNote: (id: string, folderId: string | null) => Promise<void>;
   deleteNote: (id: string) => Promise<void>;
-  selectNote: (id: string | null) => void;
+  selectNote: (id: string | null, opts?: { preview?: boolean }) => void;
   setSearchQuery: (q: string) => void;
   selectFolder: (id: string | null) => void;
   setViewMode: (mode: ViewMode) => void;
@@ -130,6 +136,7 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
   folders: [],
   templates: PRESET_TEMPLATES,
   selectedNoteId: null,
+  openNoteInPreview: false,
   selectedFolderId: null,
   viewMode: 'overview',
   stageOrder: [],
@@ -774,8 +781,11 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
     );
   },
 
-  selectNote(id: string | null): void {
-    set({ selectedNoteId: id } as Partial<StoreState>);
+  selectNote(id: string | null, opts?: { preview?: boolean }): void {
+    set({
+      selectedNoteId: id,
+      openNoteInPreview: opts?.preview === true,
+    } as Partial<StoreState>);
   },
   setSearchQuery(q: string): void {
     // 「开始搜索 = 离开正文」：查询变非空时退出详情，让结果集接管舞台。

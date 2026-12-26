@@ -439,6 +439,15 @@ export function Editor() {
     if (viewMode === 'trash' && mode !== 'preview') setMode('preview');
   }, [viewMode, mode]);
 
+  // 概览列表点开笔记：默认落在只读预览（「回来看一眼」的场景，不该一进来就能误触改字）。
+  // 标记由 selectNote 置位，这里消费一次即复位，避免影响之后从侧栏/列表的进入。
+  const openNoteInPreview = useStore((s) => s.openNoteInPreview);
+  useEffect(() => {
+    if (!openNoteInPreview) return;
+    setMode('preview');
+    useStore.setState({ openNoteInPreview: false });
+  }, [openNoteInPreview, note?.id]);
+
   // 防抖自动保存（回收站笔记不自动保存）
   const autoSave = useCallback(() => {
     if (savingInFlight.current) return;
