@@ -218,15 +218,20 @@ export function Editor() {
   // Map 与对象身份每次重建,若无条件覆盖会吃掉防抖窗口内的未保存输入,
   // 随后自动保存再把旧值写回服务端）
   const plainAppliedForRef = useRef<string | null>(null);
+  // 用户是否在本笔记上动过手。外部把同一篇笔记的明文换掉时（导入是
+  // createNote → updateNote 两步、备份恢复、另一端的同步），只有「没动过手」
+  // 才允许覆盖本地状态——否则刚导入的标题/正文会被当成旧值跳过，
+  // 随后自动保存再把初始的空内容写回服务端（实测：导入 .md 变成空白笔记「新笔记」）。
+  const userEditedRef = useRef(false);
 
   useEffect(() => {
     if (!plain) return;
     const noteId = note?.id ?? null;
-    const localDirty = title !== plain.title || content !== plain.content;
-    if (plainAppliedForRef.current !== noteId || !localDirty) {
+    if (plainAppliedForRef.current !== noteId || !userEditedRef.current) {
       setTitle(plain.title);
       setContent(plain.content);
       plainAppliedForRef.current = noteId;
+      userEditedRef.current = false;
     }
     // 依赖只跟 plain：title/content 是本地输入,进依赖会造成覆盖回环
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -751,7 +756,10 @@ export function Editor() {
           <div className="flex-shrink-0 border-b border-surface-border pb-3 pt-1">
             <input
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => {
+                userEditedRef.current = true;
+                setTitle(e.target.value);
+              }}
               placeholder={t('editor.placeholder')}
               aria-label={t('editor.placeholder')}
               disabled={isTrash}
@@ -772,7 +780,10 @@ export function Editor() {
               >
                 <WysiwygEditor
                   content={content}
-                  onChange={setContent}
+                  onChange={(v) => {
+                    userEditedRef.current = true;
+                    setContent(v);
+                  }}
                   placeholder={t('editor.md_placeholder')}
                 />
               </Suspense>
@@ -784,6 +795,7 @@ export function Editor() {
                       ref={textareaRef}
                       value={content}
                       onChange={(e) => {
+                        userEditedRef.current = true;
                         const val = e.target.value;
                         setContent(val);
                         const ta = e.target as HTMLTextAreaElement;
