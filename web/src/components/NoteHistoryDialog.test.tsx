@@ -15,6 +15,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, fireEvent, waitFor, cleanup, createElement } from '../test/render';
 
+/** ConfirmDialog 走 createPortal 挂到 body：按文本从 body 找按钮，不能只查 render 的 container */
+const bodyButton = (label: string): HTMLButtonElement | undefined =>
+  Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent === label);
+
 const { useStoreMock, decryptMock } = vi.hoisted(() => {
   const TEST_TOKEN = ['test', 'token'].join('-');
   const storeState = {
@@ -207,8 +211,8 @@ describe('NoteHistoryDialog', () => {
     await waitFor(() => expect(getByText('T')).toBeInTheDocument());
     await fireEvent.clickAsync(getByText('history.restore'));
     // v2.3.6 重构：restore 改为经 ConfirmDialog 二次确认，需点击确认按钮才真正执行恢复
-    await waitFor(() => expect(getByText('common.confirm')).toBeInTheDocument());
-    await fireEvent.clickAsync(getByText('common.confirm'));
+    await waitFor(() => expect(bodyButton('common.confirm')).toBeTruthy());
+    await fireEvent.clickAsync(bodyButton('common.confirm')!);
     await waitFor(() => expect(getByText('history.restore_success')).toBeInTheDocument());
   });
 
@@ -240,8 +244,8 @@ describe('NoteHistoryDialog', () => {
     await fireEvent.clickAsync(getByText('history.version_label'));
     await waitFor(() => expect(getByText('T')).toBeInTheDocument());
     await fireEvent.clickAsync(getByText('history.restore'));
-    await waitFor(() => expect(getByText('common.confirm')).toBeInTheDocument());
-    await fireEvent.clickAsync(getByText('common.confirm'));
+    await waitFor(() => expect(bodyButton('common.confirm')).toBeTruthy());
+    await fireEvent.clickAsync(bodyButton('common.confirm')!);
     await waitFor(() => expect(getByText('history.restore_success')).toBeInTheDocument());
 
     const before = urls.filter((u) => u.endsWith('/versions')).length;

@@ -91,11 +91,23 @@ describe('Modal', () => {
 describe('ConfirmDialog', () => {
   afterEach(() => cleanup());
 
-  it('variant=default 确认按钮使用 accent', () => {
-    const r = render(
+  // ConfirmDialog 走 createPortal 挂到 body：宿主若是 glass-1/glass-2（backdrop-filter）
+  // 容器，fixed 遮罩会被裁到宿主盒子（侧栏里的删除确认曾被压成竖条）。
+  // 所以断言一律查 document.body，而不是 render 返回的 container。
+  it('挂到 body 上（不受祖先 backdrop-filter 的包含块影响）', () => {
+    render(
       <ConfirmDialog title="X" message="Y" onConfirm={() => undefined} onCancel={() => undefined} />
     );
-    const btn = Array.from(r.container.querySelectorAll('button')).find(
+    const scrim = document.body.querySelector('[role="alertdialog"]');
+    expect(scrim).toBeTruthy();
+    expect(scrim?.parentElement).toBe(document.body);
+  });
+
+  it('variant=default 确认按钮使用 accent', () => {
+    render(
+      <ConfirmDialog title="X" message="Y" onConfirm={() => undefined} onCancel={() => undefined} />
+    );
+    const btn = Array.from(document.body.querySelectorAll('button')).find(
       (b) => b.textContent === 'common.confirm'
     ) as HTMLElement;
     expect(btn).toBeTruthy();
@@ -103,7 +115,7 @@ describe('ConfirmDialog', () => {
   });
 
   it('variant=danger 确认按钮使用 danger', () => {
-    const r = render(
+    render(
       <ConfirmDialog
         title="X"
         message="Y"
@@ -112,7 +124,7 @@ describe('ConfirmDialog', () => {
         onCancel={() => undefined}
       />
     );
-    const btn = Array.from(r.container.querySelectorAll('button')).find(
+    const btn = Array.from(document.body.querySelectorAll('button')).find(
       (b) => b.textContent === 'common.confirm'
     ) as HTMLElement;
     expect(btn.className).toContain('bg-danger-solid');
@@ -120,10 +132,10 @@ describe('ConfirmDialog', () => {
 
   it('点击确认 → onConfirm', () => {
     const onConfirm = vi.fn();
-    const r = render(
+    render(
       <ConfirmDialog title="X" message="Y" onConfirm={onConfirm} onCancel={() => undefined} />
     );
-    const btn = r.container.querySelector('button.bg-accent-strong') as HTMLElement;
+    const btn = document.body.querySelector('button.bg-accent-strong') as HTMLElement;
     fireEvent.click(btn);
     expect(onConfirm).toHaveBeenCalled();
   });
@@ -135,12 +147,10 @@ describe('ConfirmDialog', () => {
     expect(onCancel).toHaveBeenCalled();
   });
 
-  it('点击遮罩 → onCancel（默认 dismissOnScrim=true）', () => {
+  it('点击遮罩 → onCancel', () => {
     const onCancel = vi.fn();
-    const r = render(
-      <ConfirmDialog title="X" message="Y" onConfirm={() => undefined} onCancel={onCancel} />
-    );
-    const scrim = r.container.firstChild as HTMLElement;
+    render(<ConfirmDialog title="X" message="Y" onConfirm={() => undefined} onCancel={onCancel} />);
+    const scrim = document.body.querySelector('[role="alertdialog"]') as HTMLElement;
     fireEvent.click(scrim);
     expect(onCancel).toHaveBeenCalled();
   });

@@ -7,6 +7,7 @@
 
 import { useTranslation } from 'react-i18next';
 import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 
 interface Props {
   title: string;
@@ -38,7 +39,13 @@ export function ConfirmDialog({
     return () => window.removeEventListener('keydown', onKey);
   }, [onCancel]);
 
-  return (
+  /**
+   * 为什么挂到 body：宿主可能是 `glass-1`/`glass-2`（backdrop-filter）容器，而
+   * backdrop-filter 会给 `position: fixed` 的后代造出新的包含块——直接嵌在里面的
+   * 遮罩会被裁到宿主的盒子大小。实测形态：侧栏（216px）里的「删除文件夹」确认框
+   * 被压成一条竖条贴在左侧栏里。RailLabelTip 头注释记的是同一类事故，做法一致。
+   */
+  return createPortal(
     <div
       className="fixed inset-0 z-confirm flex items-center justify-center scrim p-4 backdrop-blur-[2px] sm:p-6"
       onClick={onCancel}
@@ -73,6 +80,7 @@ export function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

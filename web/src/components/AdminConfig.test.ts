@@ -275,18 +275,18 @@ describe('AdminConfig 组件', () => {
   it('点 reset → 弹出两步确认 ConfirmDialog', () => {
     const r = render(createElement(AdminConfig, { onClose: () => undefined }));
     // 初始无 ConfirmDialog
-    expect(r.container.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
     // 点 reset 按钮
     const resetBtn = r.getByText('admin.reset_btn');
     fireEvent.click(resetBtn);
     // 弹出 alertdialog
-    expect(r.container.querySelector('[role="alertdialog"]')).toBeTruthy();
+    expect(document.body.querySelector('[role="alertdialog"]')).toBeTruthy();
     // 取消 → dialog 消失 + resetConfigStorage 没调
-    const cancelBtn = r.container.querySelector(
+    const cancelBtn = document.body.querySelector(
       '[role="alertdialog"] button:first-of-type'
     ) as HTMLElement;
     fireEvent.click(cancelBtn);
-    expect(r.container.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
     expect(resetConfigStorage).not.toHaveBeenCalled();
   });
 
@@ -294,7 +294,7 @@ describe('AdminConfig 组件', () => {
     const r = render(createElement(AdminConfig, { onClose: () => undefined }));
     fireEvent.click(r.getByText('admin.reset_btn'));
     // confirm dialog 第二个按钮（variant=danger 的 confirmLabel）
-    const dialog = r.container.querySelector('[role="alertdialog"]')!;
+    const dialog = document.body.querySelector('[role="alertdialog"]')!;
     const buttons = dialog.querySelectorAll('button');
     // 第一个是 cancel，第二个是 confirm（reset_btn 文案）
     const confirmBtn = buttons[1] as HTMLElement;

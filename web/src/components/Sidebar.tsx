@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { useStore } from '../lib/store';
 import { UNFILED_ID } from '../lib/store-types';
 import { useState, useMemo, useRef, useEffect, type DragEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { TemplatePicker } from './TemplatePicker';
 import { toast } from '../lib/toast';
 import { Logo } from './Logo';
@@ -811,60 +812,64 @@ export function Sidebar() {
               </button>
             </div>
           )}
-          {tagSheetOpen && (
-            <>
-              <div
-                className="fixed inset-0 z-30"
-                onClick={() => setTagSheetOpen(false)}
-                aria-hidden="true"
-              />
-              <div
-                role="dialog"
-                aria-label={t('sidebar.tags')}
-                className="glass-2 fixed bottom-16 left-2 z-40 max-h-[60vh] w-56 overflow-y-auto rounded-xl border border-surface-border bg-surface-card p-2 shadow-2xl"
-              >
-                <div className="mb-1 flex items-center justify-between px-1">
-                  <span className="text-2xs font-semibold uppercase tracking-[0.07em] text-text-secondary">
-                    {t('sidebar.tags')}
-                  </span>
-                  <button
-                    onClick={() => setTagSheetOpen(false)}
-                    aria-label={t('common.close')}
-                    className="rounded p-0.5 text-text-secondary hover:bg-surface-3"
-                    type="button"
-                  >
-                    <Icon name="close" size={14} />
-                  </button>
+          {tagSheetOpen &&
+            // 侧栏是 glass-1（backdrop-filter）→ 会给 fixed 后代造包含块：
+            // 直接嵌在里面时遮罩只盖住侧栏、面板相对侧栏定位。挂到 body 才按视口算。
+            createPortal(
+              <>
+                <div
+                  className="fixed inset-0 z-30"
+                  onClick={() => setTagSheetOpen(false)}
+                  aria-hidden="true"
+                />
+                <div
+                  role="dialog"
+                  aria-label={t('sidebar.tags')}
+                  className="glass-2 fixed bottom-16 left-2 z-40 max-h-[60vh] w-56 overflow-y-auto rounded-xl border border-surface-border bg-surface-card p-2 shadow-2xl"
+                >
+                  <div className="mb-1 flex items-center justify-between px-1">
+                    <span className="text-2xs font-semibold uppercase tracking-[0.07em] text-text-secondary">
+                      {t('sidebar.tags')}
+                    </span>
+                    <button
+                      onClick={() => setTagSheetOpen(false)}
+                      aria-label={t('common.close')}
+                      className="rounded p-0.5 text-text-secondary hover:bg-surface-3"
+                      type="button"
+                    >
+                      <Icon name="close" size={14} />
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {tagList.map((tg) => {
+                      const on = selectedTag === tg.tag;
+                      return (
+                        <button
+                          key={tg.tag}
+                          onClick={() => {
+                            setSelectedTag(on ? null : tg.tag);
+                            setTagSheetOpen(false);
+                          }}
+                          aria-pressed={on}
+                          className={`flex h-7 max-w-full items-center gap-1 truncate rounded-full border px-2 text-xs ${
+                            on
+                              ? 'border-accent bg-accent-soft/60 font-semibold text-accent-text '
+                              : 'border-surface-border text-text-secondary hover:bg-surface-bg'
+                          }`}
+                          type="button"
+                        >
+                          <span className="truncate">{tg.tag}</span>
+                          <span className="flex-none tabular-nums text-text-secondary">
+                            {tg.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-1">
-                  {tagList.map((tg) => {
-                    const on = selectedTag === tg.tag;
-                    return (
-                      <button
-                        key={tg.tag}
-                        onClick={() => {
-                          setSelectedTag(on ? null : tg.tag);
-                          setTagSheetOpen(false);
-                        }}
-                        aria-pressed={on}
-                        className={`flex h-7 max-w-full items-center gap-1 truncate rounded-full border px-2 text-xs ${
-                          on
-                            ? 'border-accent bg-accent-soft/60 font-semibold text-accent-text '
-                            : 'border-surface-border text-text-secondary hover:bg-surface-bg'
-                        }`}
-                        type="button"
-                      >
-                        <span className="truncate">{tg.tag}</span>
-                        <span className="flex-none tabular-nums text-text-secondary">
-                          {tg.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </>
-          )}
+              </>,
+              document.body
+            )}
         </nav>
 
         {/* 目的地切换 = 舞台状态机的输入（web/src/lib/stage.ts）：
