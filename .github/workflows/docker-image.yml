@@ -18,16 +18,22 @@ on:
     tags:
       - 'v[0-9]*'
   # 补推：给已经发布过、但当时还没有本 workflow 的 tag（如 v2.5.54）补一个镜像。
+  # 或者从分支构建 edge 镜像（ref=main）：给「还没发版但服务器上要先验证」用，
+  # 只推 :edge 与 :sha-<short>，不动 latest，也不校验版本号。
   workflow_dispatch:
     inputs:
       tag:
-        description: '要构建镜像的已有 tag（如 v2.5.54）'
-        required: true
+        description: '要构建镜像的已有 tag（如 v2.5.54）；与 ref 二选一'
+        required: false
+        type: string
+      ref:
+        description: '从分支/commit 构建 edge 镜像（如 main）；与 tag 二选一'
+        required: false
         type: string
 
 concurrency:
   # 同一版本的镜像不并发构建：两次 buildx 同时推同一 tag 会让 digest 说不清是谁的
-  group: docker-image-${{ inputs.tag || github.ref_name }}
+  group: docker-image-${{ inputs.tag || inputs.ref || github.ref_name }}
   cancel-in-progress: false
 
 permissions:
@@ -42,16 +48,38 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          # dispatch 时按输入的 tag 取源码；tag 推送时就是该 tag 本身
-          ref: ${{ inputs.tag || github.ref }}
+          # dispatch 时按输入的 ref / tag 取源码；tag 推送时就是该 tag 本身
+          ref: ${{ inputs.ref || inputs.tag || github.ref }}
       - name: Resolve version and tags
         id: meta
         env:
           INPUT_TAG: ${{ inputs.tag }}
+          INPUT_REF: ${{ inputs.ref }}
           PUSHED_TAG: ${{ github.ref_name }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
+          # 仓库名必须全小写（owner "Hermitweb" 经 tolower 转换）
+          OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
+          if [ -n "$INPUT_REF" ] && [ -n "$INPUT_TAG" ]; then
+            echo "::error::tag 与 ref 只能填一个"
+            exit 1
+          fi
+          if [ -n "$INPUT_REF" ]; then
+            # edge：分支构建。不校验版本号（分支上版本号本来就还没 bump），
+            # 只推 :edge 与 :sha-<short>，不移动 :latest，避免把 latest 指向未发版代码。
+            SHA=$(git rev-parse --short HEAD)
+            TAGS="ghcr.io/${OWNER}/dustnote:edge"$'\n'"ghcr.io/${OWNER}/dustnote:sha-${SHA}"
+            {
+              echo "version=edge"
+              echo "tags<<EOF"
+              echo "$TAGS"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+            echo "将推送的 tag:"
+            echo "$TAGS"
+            exit 0
+          fi
           TAG="${INPUT_TAG:-$PUSHED_TAG}"
           VER="${TAG#v}"
           if ! [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -63,8 +91,6 @@ jobs:
             echo "::error::tag $TAG 与 package.json 版本 $PKG 不一致，拒绝推送镜像"
             exit 1
           fi
-          # 仓库名必须全小写（owner "Hermitweb" 经 tolower 转换）
-          OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
           TAGS="ghcr.io/${OWNER}/dustnote:${VER}"$'\n'"ghcr.io/${OWNER}/dustnote:v${VER}"
           if [ "$EVENT_NAME" = "push" ]; then
             TAGS="${TAGS}"$'\n'"ghcr.io/${OWNER}/dustnote:latest"
