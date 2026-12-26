@@ -117,6 +117,30 @@ export const config = {
   refreshTtlSeconds: getPositiveInt('REFRESH_TTL_SECONDS', 30 * 24 * 60 * 60),
   maxFailedAttempts: getPositiveInt('MAX_FAILED_ATTEMPTS', 6),
   lockDurationMinutes: getPositiveInt('LOCK_DURATION_MINUTES', 15),
+  /**
+   * 运维管理台（/admin/*）的 Bearer token。
+   *
+   * 与用户 JWT 完全独立：管理台能列出全部用户、吊销设备、删除备份与账户，
+   * 权限远大于任何一个终端用户；用账号 token 兼做等于把「管理员」绑死在
+   * 某个用户上（该用户注销即失去管理能力，且能看到自己的隐私边界被绕过）。
+   *
+   * 未设置时 /admin/* 一律 503，管理台不可用——宁可不提供，也不给一个
+   * 「谁都能进」的入口。生产建议用 openssl rand -base64 48 生成。
+   */
+  adminToken: getEnvOpt('ADMIN_TOKEN') ?? null,
+  /**
+   * 管理台「重启服务」入口开关，默认 false。
+   *
+   * 默认关闭的理由：进程若没有 systemd / pm2 / Docker restart 策略兜底，
+   * `process.exit(0)` 不是重启而是停服。开启前请确认部署有 supervisor。
+   */
+  adminAllowRestart: getEnvOpt('ADMIN_ALLOW_RESTART') === 'true',
+  /**
+   * 管理台限流（次/分钟/IP），默认 10。
+   * 与登录爆破分桶同理：管理台权限横跨全部用户，必须有独立桶。
+   * 默认值偏严是有意的——管理台是低频操作，撞限流通常意味着脚本或误用。
+   */
+  adminRateLimit: getPositiveInt('ADMIN_RATE_LIMIT', 10),
 } as const;
 
 // 生产环境强制校验 JWT_SECRET：未设置 / 使用开发默认值 / 长度不足 → 拒绝启动。
