@@ -128,6 +128,11 @@ bash deploy/update-ghcr.sh 2.5.55      # 指定版本（回滚也用它）
 - 更新前会校验目标 tag 在 ghcr.io 上确实存在，避免「版本号已改、镜像还没推」时白停机。
 - 1Panel 面板用户见下一节「1Panel 编排部署」。
 
+**Android 热更新**：只改了 JS 的更新不必发新 APK。把 Release 里的 `dustnote-android.bundle` 和
+`dustnote-android.bundle.json` 放进宿主的 `/opt/dustnote-downloads/`（容器内 `/downloads/`）即发布，
+设备启动时自动下载、验签，重启后生效；管理台「配置 → Android 热更新」可一键停发回滚。
+签名密钥、原生指纹与排障见 [docs/android-hot-update.md](../docs/android-hot-update.md)。
+
 ## 1Panel 编排部署
 
 1Panel 的「容器 → 编排」可以直接跑 `docker-compose.ghcr.yml`：面板会把对话框里的

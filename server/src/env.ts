@@ -66,6 +66,12 @@ export const config = {
    */
   downloadPageUrl: getEnvOpt('DOWNLOAD_PAGE_URL') ?? null,
   forceUpdateVersion: getEnvOpt('FORCE_UPDATE_VERSION') ?? null,
+  /**
+   * Android 热更新（OTA）总开关，默认开。update-manifest 只有在开启且
+   * /downloads/ 下存在合法的 dustnote-android.bundle(.json) 时才下发 bundle 条目。
+   * 运行期可在管理台改（server_config 覆盖，见 services/ota.ts），用于一键止损。
+   */
+  androidOtaEnabled: getEnvOpt('ANDROID_OTA_ENABLED') !== 'false',
   eolDateForV0: getEnvOpt('EOL_DATE_FOR_V0'),
   jwtSecret: getEnv('JWT_SECRET', DEFAULT_JWT_SECRET),
   /**

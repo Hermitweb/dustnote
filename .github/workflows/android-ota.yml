@@ -1,0 +1,96 @@
+# 按需构建 Android 热更新包（JS OTA）。
+#
+# 用途：只改了 JS 的更新不必发版。从 main（或任意提交）产出一个签名的
+# dustnote-android.bundle(.json)，下载后放进服务器 /downloads/ 目录即发布。
+# 发版（推送 tag）时的热更新包由 release.yml 顺带产出，这里是「两次发版之间」的通道。
+#
+# 产物只对「原生指纹一致」的 APK 生效（meta.runtimeVersion == APK 的
+# BuildConfig.OTA_RUNTIME_VERSION）。原生代码变了就得发新 APK，这个工作流拦不住
+# 误操作——它不知道线上 APK 是哪一版；设备端会自己拒绝不匹配的包，不会装坏。
+name: Android OTA Bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: '从哪个分支/commit 构建（如 main）'
+        required: true
+        default: main
+        type: string
+      version:
+        description: '包版本号（semver，仅用于展示；留空 = <mobile 版本>-ota.<run_number>）'
+        required: false
+        type: string
+
+env:
+  NODE_VERSION: '22'
+  PNPM_VERSION: '9.12.0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ota-${{ inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build OTA bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @dustnote/shared build && pnpm --filter @dustnote/client-core build
+      - name: Symlink workspace packages into mobile/node_modules (pnpm hoisted layout)
+        # 与 release.yml 的 build-mobile 保持一致：Metro 的解析结果必须和发版 APK
+        # 内置 JS 包相同，否则热更新包与它要覆盖的包不是同一张依赖图。
+        run: |
+          mkdir -p mobile/node_modules
+          if [ -e "node_modules/react" ]; then
+            rm -f "mobile/node_modules/react"
+            ln -s "$(pwd)/node_modules/react" "mobile/node_modules/react"
+          fi
+          for pkg in node_modules/react-native node_modules/react-native-* \
+                     node_modules/@react-native node_modules/@react-native-*; do
+            [ -e "$pkg" ] || continue
+            name=$(basename "$pkg")
+            rm -f "mobile/node_modules/$name" && ln -s "$(pwd)/$pkg" "mobile/node_modules/$name"
+          done
+          mkdir -p mobile/node_modules/@dustnote
+          for ws_pkg in shared client-core; do
+            [ -d "$ws_pkg" ] || continue
+            rm -f "mobile/node_modules/@dustnote/$ws_pkg"
+            ln -s "$(pwd)/$ws_pkg" "mobile/node_modules/@dustnote/$ws_pkg"
+          done
+      - name: Build, sign and verify OTA bundle
+        env:
+          DUSTNOTE_OTA_PRIVATE_KEY: ${{ secrets.ANDROID_OTA_PRIVATE_KEY }}
+          OTA_VERSION: ${{ inputs.version }}
+        run: |
+          if [ -z "$DUSTNOTE_OTA_PRIVATE_KEY" ]; then
+            echo "::error::ANDROID_OTA_PRIVATE_KEY secret not set — cannot sign an OTA bundle"
+            exit 1
+          fi
+          VER="${OTA_VERSION:-$(node -p "require('./mobile/package.json').version")-ota.${GITHUB_RUN_NUMBER}}"
+          # 脚本内置自验：用仓库里的公钥验刚签的包，密钥配错在这里就失败
+          pnpm --filter @dustnote/mobile ota:build --version "$VER"
+          pnpm --filter @dustnote/mobile ota:verify
+          echo "--- meta ---"
+          cat mobile/dist/ota/dustnote-android.bundle.json
+      - uses: actions/upload-artifact@v5
+        with:
+          name: android-ota
+          path: |
+            mobile/dist/ota/dustnote-android.bundle
+            mobile/dist/ota/dustnote-android.bundle.json
+          if-no-files-found: error

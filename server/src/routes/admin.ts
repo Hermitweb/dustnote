@@ -34,6 +34,7 @@ import {
   getUpdatePolicy,
   setUpdatePolicy,
 } from '../services/server-policy.js';
+import { getOtaStatus, setOtaEnabled } from '../services/ota.js';
 import { recordAudit } from './audit.js';
 
 export const adminRouter = Router();
@@ -522,5 +523,37 @@ adminRouter.post('/admin/config/update-policy', (req: Request, res: Response) =>
     }
     logger.error({ err }, 'admin update policy write failed');
     res.status(500).json({ error: 'policy_write_failed' });
+  }
+});
+
+/**
+ * Android 热更新（OTA）：当前会下发的包 + 运行期开关。
+ * 「发布」= 把 CI 产出的 dustnote-android.bundle(.json) 放进 /downloads/ 目录；
+ * 「回滚」= 关掉开关（设备下次检查到清单里没有 bundle，就回退到内置包）。
+ */
+const OtaPatchSchema = z.object({ enabled: z.boolean() });
+
+adminRouter.get('/admin/config/ota', (_req: Request, res: Response) => {
+  try {
+    res.json(getOtaStatus());
+  } catch (err) {
+    logger.error({ err }, 'admin ota read failed');
+    res.status(500).json({ error: 'ota_unavailable' });
+  }
+});
+
+adminRouter.post('/admin/config/ota', (req: Request, res: Response) => {
+  const parsed = OtaPatchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'invalid_input', message: 'enabled 必须是布尔值' });
+    return;
+  }
+  try {
+    const status = setOtaEnabled(parsed.data.enabled);
+    recordAudit({ event: 'admin.ota_updated', meta: { enabled: parsed.data.enabled } }, req);
+    res.json(status);
+  } catch (err) {
+    logger.error({ err }, 'admin ota write failed');
+    res.status(500).json({ error: 'ota_write_failed' });
   }
 });

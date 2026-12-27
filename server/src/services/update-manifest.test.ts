@@ -6,6 +6,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -46,6 +47,10 @@ afterEach(() => {
   if (existsSync(tmpDir)) rmSync(tmpDir, { recursive: true });
   if (prevDownloadsDir === undefined) delete process.env.DOWNLOADS_DIR;
   else process.env.DOWNLOADS_DIR = prevDownloadsDir;
+  // 灰度用例会设这两个变量；不清理会泄漏到后续用例（stable 设备被切到 beta，
+  // latest.version 变成 beta 占位版本），此前只是没有用例断言到它
+  delete process.env.BETA_TRAFFIC_RATIO;
+  delete process.env.UPDATE_CHANNEL_BETA;
   vi.resetModules();
 });
 
@@ -298,6 +303,68 @@ describe('update-manifest', () => {
         deviceId: 'd',
       });
       expect(a1.latest.artifacts.android.apk?.hash).toBe(a2.latest.artifacts.android.apk?.hash);
+    });
+
+    describe('Android 热更新包条目（artifacts.android.bundle）', () => {
+      const SIG = Buffer.alloc(71, 7).toString('base64');
+      const bundle = Buffer.from('hermes-bytecode-placeholder');
+      const fileHash = `sha256:${createHash('sha256').update(bundle).digest('hex')}`;
+
+      function putBundle(meta?: Record<string, unknown>) {
+        writeFileSync(join(tmpDir, 'dustnote-android.bundle'), bundle);
+        if (meta) {
+          writeFileSync(join(tmpDir, 'dustnote-android.bundle.json'), JSON.stringify(meta));
+        }
+      }
+
+      it('没有包文件 → 不输出 bundle 键，APK 更新照常', async () => {
+        const m = await loadModule();
+        const out = m.getManifestForChannel('stable', {
+          clientVersion: '2.0.0',
+          platform: 'android',
+          deviceId: 'd',
+        });
+        expect(out.latest.artifacts.android.bundle).toBeUndefined();
+        expect(out.latest.artifacts.android.apk).toBeUndefined();
+      });
+
+      it('包 + meta 齐全 → 清单带 bundle，版本独立于 serverVersion', async () => {
+        putBundle({
+          version: '2.99.1',
+          runtimeVersion: 'fedcba9876543210',
+          hash: fileHash,
+          signature: SIG,
+          algorithm: 'ecdsa-p256-sha256',
+        });
+        const m = await loadModule();
+        const out = m.getManifestForChannel('stable', {
+          clientVersion: '2.0.0',
+          platform: 'android',
+          deviceId: 'd',
+        });
+        const b = out.latest.artifacts.android.bundle!;
+        expect(b.url).toBe('https://example.com/downloads/dustnote-android.bundle');
+        expect(b.hash).toBe(fileHash);
+        expect(b.version).toBe('2.99.1');
+        expect(out.latest.version).toBe('2.99.0');
+      });
+
+      it('meta 与包 hash 不一致 → 不下发', async () => {
+        putBundle({
+          version: '2.99.1',
+          runtimeVersion: 'fedcba9876543210',
+          hash: `sha256:${'0'.repeat(64)}`,
+          signature: SIG,
+          algorithm: 'ecdsa-p256-sha256',
+        });
+        const m = await loadModule();
+        const out = m.getManifestForChannel('stable', {
+          clientVersion: '2.0.0',
+          platform: 'android',
+          deviceId: 'd',
+        });
+        expect(out.latest.artifacts.android.bundle).toBeUndefined();
+      });
     });
   });
 });

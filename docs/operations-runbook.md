@@ -237,6 +237,7 @@ staging 环境（独立域名）跑：
 └── <project>_dustnote-backups     # → /app/server/backups/db-*.sqlite（滚动 30 份）
 宿主:
 └── /opt/dustnote-downloads/       # 发版产物(exe/apk),update-manifest 动态算 sha256
+                                   #   + Android 热更新包 dustnote-android.bundle(.json),见 android-hot-update.md
 ```
 
 ### 10.1 监控栈（已落地，未在本手册部署说明）

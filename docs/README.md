@@ -15,6 +15,7 @@
 | 自托管 | [运维手册](operations-runbook.md)                       | 备份恢复、升级回滚、监控与故障定位                |
 | 自托管 | [密钥保管与轮换](key-management-runbook.md)             | JWT/argon2/DB 加密/GCP 密钥的保管、轮换与失窃应急 |
 | 自托管 | [Android 签名](android-signing.md)                      | keystore、密钥托管与轮换                          |
+| 自托管 | [Android 热更新](android-hot-update.md)                 | JS OTA 的签名、原生指纹、发布与回滚               |
 | 自托管 | [微信隐私合规清单](wechat-privacy-checklist.md)         | 小程序上架所需的隐私说明                          |
 | 参考   | [API 一览](api.md)                                      | 由代码生成的端点清单（含认证要求）                |
 | 参考   | [OpenAPI 规范](openapi.yaml)                            | 部分端点的机器可读定义                            |

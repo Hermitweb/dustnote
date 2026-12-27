@@ -89,6 +89,18 @@ const { envState, mocks } = vi.hoisted(() => ({
         recommendedClientVersion: 'env' as const,
       },
     })),
+    getOtaStatus: vi.fn(() => ({
+      enabled: true,
+      source: 'env' as const,
+      bundle: null,
+      problem: 'bundle_missing_or_invalid' as string | null,
+    })),
+    setOtaEnabled: vi.fn((_enabled: boolean) => ({
+      enabled: false,
+      source: 'db' as const,
+      bundle: null,
+      problem: 'disabled' as string | null,
+    })),
   },
 }));
 
@@ -165,6 +177,10 @@ beforeAll(() => {
     setUpdatePolicy: mocks.setUpdatePolicy,
     PolicyValidationError: mocks.PolicyValidationError,
   }));
+  vi.mock('../services/ota.js', () => ({
+    getOtaStatus: mocks.getOtaStatus,
+    setOtaEnabled: mocks.setOtaEnabled,
+  }));
 });
 
 afterAll(() => testDb.close());
@@ -184,6 +200,8 @@ beforeEach(() => {
   mocks.restoreBackup.mockClear();
   mocks.getUpdatePolicy.mockClear();
   mocks.setUpdatePolicy.mockClear();
+  mocks.getOtaStatus.mockClear();
+  mocks.setOtaEnabled.mockClear();
   envState.adminAllowRestart = false;
 });
 
@@ -468,6 +486,38 @@ describe('维护与规范地址', () => {
       .send({ forceUpdateVersion: '' });
     expect(res.status).toBe(200);
     expect(mocks.setUpdatePolicy).toHaveBeenCalledWith({ forceUpdateVersion: '' });
+  });
+
+  it('热更新：读取返回开关来源、当前包与不可用原因', async () => {
+    const res = await request(app()).get('/api/v1/admin/config/ota').set(auth('test-admin-token'));
+    expect(res.status).toBe(200);
+    expect(res.body.enabled).toBe(true);
+    expect(res.body.source).toBe('env');
+    expect(res.body.bundle).toBeNull();
+    expect(res.body.problem).toBe('bundle_missing_or_invalid');
+  });
+
+  it('热更新：关闭开关 → setOtaEnabled(false) + 审计（回滚即停发）', async () => {
+    const res = await request(app())
+      .post('/api/v1/admin/config/ota')
+      .set(auth('test-admin-token'))
+      .send({ enabled: false });
+    expect(res.status).toBe(200);
+    expect(mocks.setOtaEnabled).toHaveBeenCalledWith(false);
+    expect(res.body.enabled).toBe(false);
+    expect(
+      testDb.prepare(`SELECT meta FROM audit_log WHERE event='admin.ota_updated'`).get()
+    ).toBeTruthy();
+  });
+
+  it('热更新：enabled 不是布尔值 → 400', async () => {
+    const res = await request(app())
+      .post('/api/v1/admin/config/ota')
+      .set(auth('test-admin-token'))
+      .send({ enabled: 'yes' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('invalid_input');
+    expect(mocks.setOtaEnabled).not.toHaveBeenCalled();
   });
 
   it('立即维护：回收站 + 审计保留期 + WAL checkpoint', async () => {

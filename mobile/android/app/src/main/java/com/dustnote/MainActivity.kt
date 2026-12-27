@@ -14,6 +14,11 @@ class MainActivity : ReactActivity() {
     DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    // 仅 debug 包：热更新端到端验证入口（见 HotUpdateLauncher.debugOtaManifestUrl）。
+    // 必须在 super.onCreate 之前写好——JS 一开始执行就会读原生模块的常量。
+    if (BuildConfig.DEBUG) {
+      HotUpdateLauncher.debugOtaManifestUrl = intent?.getStringExtra("ota_debug_manifest")
+    }
     super.onCreate(savedInstanceState)
     // security.md §3.6：默认屏蔽截屏/录屏（FLAG_SECURE）；
     // 用户在设置页开启「允许截屏」后由 ScreenshotModule 持久化，此处按值恢复

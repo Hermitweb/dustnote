@@ -17,7 +17,7 @@
 
 ## 端点清单
 
-共 **80** 条路由：公开 36 条、需 access token 44 条。认证=公开 指不要求 access token，但仍受客户端头校验与限流约束。
+共 **82** 条路由：公开 38 条、需 access token 44 条。认证=公开 指不要求 access token，但仍受客户端头校验与限流约束。
 
 | 方法 | 路径 | 认证 | 所属路由 |
 | --- | --- | --- | --- |
@@ -30,6 +30,8 @@
 | GET | `/api/v1/admin/backups/:name` | 公开 | adminRouter |
 | GET | `/api/v1/admin/backups` | 公开 | adminRouter |
 | POST | `/api/v1/admin/backups` | 公开 | adminRouter |
+| GET | `/api/v1/admin/config/ota` | 公开 | adminRouter |
+| POST | `/api/v1/admin/config/ota` | 公开 | adminRouter |
 | GET | `/api/v1/admin/config/server-endpoint` | 公开 | adminRouter |
 | POST | `/api/v1/admin/config/server-endpoint` | 公开 | adminRouter |
 | GET | `/api/v1/admin/config/update-policy` | 公开 | adminRouter |
@@ -102,7 +104,7 @@
 | POST | `/api/v1/templates` | 需要 | templatesRouter |
 | GET | `/api/v1/update-manifest` | 公开 | updateManifestRouter |
 
-关于 docs/openapi.yaml：它当前描述 13 个 path 分组，与上表 80 条中的 20 条对得上。未覆盖部分是**已知缺口**：补齐要逐个核对真实响应体，凑数只会得到一份看起来完整的假文档。
+关于 docs/openapi.yaml：它当前描述 13 个 path 分组，与上表 82 条中的 20 条对得上。未覆盖部分是**已知缺口**：补齐要逐个核对真实响应体，凑数只会得到一份看起来完整的假文档。
 
 ## 错误响应
 

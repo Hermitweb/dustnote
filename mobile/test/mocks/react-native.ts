@@ -76,4 +76,14 @@ export const Platform = {
   },
 };
 
-export default { Alert, AppState, Animated, Easing, Platform };
+/** 原生模块表：用例按需注入（如 NativeModules.DustNoteHotUpdate），默认什么都不装 */
+export const NativeModules: Record<string, unknown> = {};
+
+export default {
+  Alert,
+  AppState,
+  Animated,
+  Easing,
+  NativeModules,
+  Platform,
+};

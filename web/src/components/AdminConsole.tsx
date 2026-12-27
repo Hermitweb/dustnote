@@ -40,6 +40,7 @@ import {
   type AdminAuditResponse,
   type AdminDiagnosticsResponse,
   type AdminOverview,
+  type AdminOtaStatus,
   type AdminSharesResponse,
   type AdminUpdatePolicy,
   type AdminShare,
@@ -1162,6 +1163,7 @@ function ConfigTab({ token, apiBase }: { token: string; apiBase: string }) {
     '/config'
   );
   const policy = useAdminResource<AdminUpdatePolicy>(token, apiBase, '/config/update-policy');
+  const ota = useAdminResource<AdminOtaStatus>(token, apiBase, '/config/ota');
   const api = useMemo(() => createAdminApi(apiBase, token), [apiBase, token]);
   const [endpoint, setEndpoint] = useState('');
   const [endpointMsg, setEndpointMsg] = useState<string | null>(null);
@@ -1172,6 +1174,9 @@ function ConfigTab({ token, apiBase }: { token: string; apiBase: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmRestart, setConfirmRestart] = useState(false);
+  const [otaBusy, setOtaBusy] = useState(false);
+  const [otaMsg, setOtaMsg] = useState<string | null>(null);
+  const [otaErr, setOtaErr] = useState<string | null>(null);
 
   const readEndpoint = useCallback(async () => {
     try {
@@ -1220,6 +1225,24 @@ function ConfigTab({ token, apiBase }: { token: string; apiBase: string }) {
       toast.error(msg);
     } finally {
       setBusy(null);
+    }
+  };
+
+  const toggleOta = async (enabled: boolean) => {
+    setOtaBusy(true);
+    setOtaErr(null);
+    setOtaMsg(null);
+    try {
+      await api.post<AdminOtaStatus>('/config/ota', { enabled });
+      setOtaMsg(t(enabled ? 'admin.ops_ota_turned_on' : 'admin.ops_ota_turned_off'));
+      toast.success(t(enabled ? 'admin.ops_ota_turned_on' : 'admin.ops_ota_turned_off'));
+      ota.refresh();
+    } catch (e) {
+      const msg = errorText(e);
+      setOtaErr(msg);
+      toast.error(msg);
+    } finally {
+      setOtaBusy(false);
     }
   };
 
@@ -1282,6 +1305,7 @@ function ConfigTab({ token, apiBase }: { token: string; apiBase: string }) {
 
   const allowRestart = data.config.adminAllowRestart === true;
   const entries = Object.entries(data.config);
+  const otaStatus = ota.data;
   return (
     <div className="space-y-5">
       <div>
@@ -1412,6 +1436,71 @@ function ConfigTab({ token, apiBase }: { token: string; apiBase: string }) {
         </div>
         {policyMsg ? <p className="mt-1 text-xs text-success">{policyMsg}</p> : null}
         {policyErr ? <p className="mt-1 text-xs text-danger">{policyErr}</p> : null}
+      </div>
+
+      <div data-testid="admin-ota-card">
+        <h4 className="mb-2 text-sm font-semibold text-surface-fg">{t('admin.ops_ota_title')}</h4>
+        <p className="mb-2 text-xs text-surface-muted">{t('admin.ops_ota_hint')}</p>
+        {otaStatus ? (
+          <div className="rounded-lg border border-surface-border p-3 text-xs text-surface-fg">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`rounded px-1.5 py-0.5 ${
+                  otaStatus.enabled
+                    ? 'bg-success-soft text-success'
+                    : 'bg-surface-bg text-surface-muted'
+                }`}
+              >
+                {otaStatus.enabled ? t('admin.ops_ota_state_on') : t('admin.ops_ota_state_off')}
+              </span>
+              <span className="text-surface-muted">
+                {t('admin.ops_ota_source', {
+                  source: t(
+                    otaStatus.source === 'db'
+                      ? 'admin.ops_policy_source_db'
+                      : 'admin.ops_policy_source_env'
+                  ),
+                })}
+              </span>
+              <button
+                type="button"
+                disabled={otaBusy || busy !== null}
+                onClick={() => void toggleOta(!otaStatus.enabled)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+                  otaStatus.enabled
+                    ? 'border border-danger/60 text-danger hover:bg-danger-soft'
+                    : 'bg-accent-strong text-accent-strong-on hover:bg-accent-strong-hover'
+                }`}
+              >
+                {otaStatus.enabled ? t('admin.ops_ota_disable') : t('admin.ops_ota_enable')}
+              </button>
+            </div>
+            {otaStatus.bundle ? (
+              <dl className="mt-3 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                <dt className="text-surface-muted">{t('admin.ops_ota_version')}</dt>
+                <dd className="font-mono">{otaStatus.bundle.version}</dd>
+                <dt className="text-surface-muted">{t('admin.ops_ota_runtime')}</dt>
+                <dd className="font-mono">{otaStatus.bundle.runtimeVersion}</dd>
+                <dt className="text-surface-muted">{t('admin.ops_ota_size')}</dt>
+                <dd className="font-mono">{Math.round(otaStatus.bundle.size / 1024)} KB</dd>
+                <dt className="text-surface-muted">{t('admin.ops_ota_hash')}</dt>
+                <dd className="break-all font-mono">{otaStatus.bundle.hash}</dd>
+              </dl>
+            ) : (
+              <p className="mt-3 text-surface-muted">
+                {otaStatus.problem === 'disabled'
+                  ? t('admin.ops_ota_problem_disabled')
+                  : t('admin.ops_ota_problem_missing')}
+              </p>
+            )}
+          </div>
+        ) : ota.error ? (
+          <ErrorNote text={ota.error} />
+        ) : (
+          <div className="py-2 text-xs text-surface-muted">{t('admin.ops_loading')}</div>
+        )}
+        {otaMsg ? <p className="mt-1 text-xs text-success">{otaMsg}</p> : null}
+        {otaErr ? <p className="mt-1 text-xs text-danger">{otaErr}</p> : null}
       </div>
 
       <div>

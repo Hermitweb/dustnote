@@ -25,6 +25,12 @@ import './lib/i18n'; // 副作用导入：初始化 i18next + 加载 AsyncStorag
 import { useAuthStore } from './state/auth';
 import { useModeStore } from './lib/mode-store';
 import { applyScreenshotSetting } from './lib/screenshot';
+import {
+  checkAndApplyOta,
+  debugApplyFromManifestUrl,
+  getDebugOtaManifestUrl,
+  markHotUpdateReady,
+} from './lib/hot-update';
 import { ModeSelectScreen } from './screens/ModeSelectScreen';
 import { SetupScreen } from './screens/SetupScreen';
 import { UnlockScreen } from './screens/UnlockScreen';
@@ -181,6 +187,22 @@ function AppInner() {
   // 把已解锁用户踢回解锁页）；仅 'background' 锁定
   useEffect(() => {
     void applyScreenshotSetting();
+  }, []);
+
+  // 热更新（Android OTA）：根组件挂载 = 当前加载的 JS 包能把应用跑起来，先向原生
+  // 报到把待转正的包转正（否则连续几次启动后会被当成坏包回滚），再查一次清单。
+  // 只在启动时查：更新提示会引导重启，不能在编辑笔记的中途弹出来。
+  useEffect(() => {
+    markHotUpdateReady();
+    const debugManifestUrl = getDebugOtaManifestUrl();
+    if (debugManifestUrl) {
+      // 仅 debug 包：adb 启动参数指定的清单地址，走与正式路径相同的编排（模拟器验证用）
+      void debugApplyFromManifestUrl(debugManifestUrl).then((r) =>
+        console.log('[hot-update:debug]', r)
+      );
+    } else {
+      void checkAndApplyOta();
+    }
   }, []);
 
   // 回前台时补投诊断队列（OBS-R03）：崩溃常发生在上一会话退出时，

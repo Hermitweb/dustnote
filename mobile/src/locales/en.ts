@@ -587,6 +587,16 @@ const en = {
       'The error log was printed to the console (view it with adb logcat | grep DustNote)',
     ok: 'OK',
   },
+  // Hot update (Android OTA): prompts shown after the native side verified a bundle, see lib/hot-update.ts
+  ota: {
+    ready_title: 'Update ready',
+    ready_message:
+      'Version {{version}} has been downloaded and takes effect after a restart. Unsaved changes will be lost — save first.',
+    restart_now: 'Restart now',
+    later: 'Later',
+    revert_title: 'Reverted to the built-in version',
+    revert_message: 'The server has withdrawn this update. It takes effect after a restart.',
+  },
 };
 
 export default en;

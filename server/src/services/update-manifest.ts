@@ -10,6 +10,7 @@ import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from '../env.js';
 import { compareSemver } from '@dustnote/shared';
+import { getOtaBundle, getOtaPolicy } from './ota.js';
 
 type Channel = 'nightly' | 'canary' | 'beta' | 'stable';
 type Platform = 'web' | 'desktop' | 'android' | 'ios' | 'miniprogram';
@@ -77,6 +78,10 @@ function getStaticArtifacts() {
     },
     android: {
       apk: artifactFor(`DustNote_${config.serverVersion}_android.apk`),
+      // Android JS 热更新包：文件 + meta 齐全、开关开启时才下发（见 services/ota.ts）。
+      // 它有自己的 version / runtimeVersion，不跟随 serverVersion——同一台服务器
+      // 可以只发 JS 更新而不动 APK。
+      bundle: getOtaPolicy().enabled ? getOtaBundle() : undefined,
     },
   };
 }

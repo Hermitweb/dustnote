@@ -27,6 +27,23 @@ export const DesktopArtifactSchema = z
   })
   .optional();
 
+/**
+ * Android JS 热更新包（OTA）：只含 JS（Hermes 字节码），不含原生代码。
+ * - runtimeVersion：APK 构建时对「原生输入」（RN 版本、带原生代码的依赖、android/ 目录）
+ *   算出的指纹；包与设备指纹不一致就不下发——JS 与原生对不上会启动即崩。
+ * - signature：对 bundle 字节做的 ECDSA P-256 / SHA-256 签名（DER，base64），
+ *   公钥内置在 APK 里；服务器被攻破也签不出可加载的包。
+ * 旧客户端的 z.object 会丢弃未知的 bundle 键，不受影响。
+ * `.catch(undefined)`：条目畸形时整条丢弃而不是让整份清单校验失败——APK 整包更新
+ * 是热更新的兜底通道，不能被一个坏的热更新条目连带打断。
+ */
+export const AndroidOtaBundleSchema = UpdateManifestArtifactSchema.extend({
+  version: z.string().min(1),
+  runtimeVersion: z.string().regex(/^[a-f0-9]{8,64}$/),
+  signature: z.string().min(1).max(1024),
+  algorithm: z.literal('ecdsa-p256-sha256'),
+});
+
 export const AndroidArtifactSchema = z
   .object({
     apk: UpdateManifestArtifactSchema.optional(),
@@ -35,6 +52,7 @@ export const AndroidArtifactSchema = z
         playUrl: z.string().url(),
       })
       .optional(),
+    bundle: AndroidOtaBundleSchema.optional().catch(undefined),
   })
   .optional();
 
@@ -89,6 +107,7 @@ export const UpdateManifestSchema = z.object({
 export type ClientPlatform = z.infer<typeof ClientPlatformSchema>;
 export type ClientChannel = z.infer<typeof ClientChannelSchema>;
 export type UpdateManifestArtifact = z.infer<typeof UpdateManifestArtifactSchema>;
+export type AndroidOtaBundle = z.infer<typeof AndroidOtaBundleSchema>;
 export type UpdateManifestLatest = z.infer<typeof UpdateManifestLatestSchema>;
 export type UpdateManifest = z.infer<typeof UpdateManifestSchema>;
 

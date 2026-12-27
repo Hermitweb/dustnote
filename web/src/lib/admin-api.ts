@@ -291,6 +291,27 @@ export interface AdminUpdatePolicy {
   };
 }
 
+/** update-manifest 里会下发的 Android 热更新包（services/ota.ts） */
+export interface AdminOtaBundle {
+  url: string;
+  hash: string;
+  size: number;
+  version: string;
+  /** 包适用的原生指纹；与 APK 的 BuildConfig.OTA_RUNTIME_VERSION 不一致的设备不会安装 */
+  runtimeVersion: string;
+  signature: string;
+  algorithm: 'ecdsa-p256-sha256';
+}
+
+/** GET /admin/config/ota 的响应 */
+export interface AdminOtaStatus {
+  enabled: boolean;
+  source: PolicySource;
+  /** 未就绪（文件缺失 / meta 非法 / hash 不一致 / 开关关闭）时为 null */
+  bundle: AdminOtaBundle | null;
+  problem: 'disabled' | 'bundle_missing_or_invalid' | null;
+}
+
 export interface RestoreResult {
   from: string;
   schemaVersion: number;

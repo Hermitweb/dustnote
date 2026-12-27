@@ -87,6 +87,44 @@ if (envStoreFile != null && envStoreFile.length() > 0) {
   }
 }
 
+// ===== Android 热更新（OTA）：原生指纹 + 内置验签公钥 =====
+// 指纹 = 对「原生输入」（RN 版本、带原生代码的依赖、android/ 目录）的哈希，见
+// mobile/scripts/ota-fingerprint.mjs。热更新包只为相同指纹的 APK 构建：JS 是跟着某一版
+// 原生代码打的，原生变了还下发旧 JS 会启动即崩。纯 JS 改动不改变指纹——那正是热更新
+// 要免装的那部分。
+// 公钥 = mobile/android/ota-public-key.hex（SPKI DER 十六进制）；DUSTNOTE_OTA_PUBLIC_KEY_HEX
+// 可覆盖（本地用开发密钥联调）。私钥只在 CI secret 里，APK 里只有公钥，用于验签下载来的包。
+def otaRuntimeVersion = {
+  def script = rootProject.file('../scripts/ota-fingerprint.mjs')
+  if (!script.exists()) {
+    throw new GradleException("缺少 ${script}：热更新原生指纹脚本不存在")
+  }
+  def out = new StringBuilder()
+  def err = new StringBuilder()
+  def proc = ['node', script.absolutePath].execute(null, rootProject.file('..'))
+  proc.consumeProcessOutput(out, err)
+  proc.waitFor()
+  if (proc.exitValue() != 0) {
+    throw new GradleException("计算热更新原生指纹失败（需要 node 在 PATH 里，且已 pnpm install）：${err.toString().trim()}")
+  }
+  return out.toString().trim()
+}()
+
+def otaPublicKeyHex = {
+  def fromEnv = System.env.DUSTNOTE_OTA_PUBLIC_KEY_HEX
+  if (fromEnv != null && fromEnv.trim().length() > 0) {
+    return fromEnv.trim()
+  }
+  def keyFile = rootProject.file('ota-public-key.hex')
+  if (!keyFile.exists()) {
+    throw new GradleException("缺少 ${keyFile}：热更新验签公钥不存在（node mobile/scripts/ota-build.mjs keygen 生成后，把公钥十六进制写进去）")
+  }
+  return keyFile.text.trim()
+}()
+if (!(otaPublicKeyHex ==~ /[0-9a-fA-F]{64,1024}/) || otaPublicKeyHex.length() % 2 != 0) {
+  throw new GradleException('OTA 验签公钥非法：必须是偶数长度的十六进制（EC P-256 SPKI DER）')
+}
+
 android {
   ndkVersion rootProject.ext.ndkVersion
   buildToolsVersion rootProject.ext.buildToolsVersion
@@ -99,6 +137,9 @@ android {
     targetSdkVersion rootProject.ext.targetSdkVersion
     versionCode 74
     versionName "2.5.54"
+    // 热更新：原生指纹与验签公钥（消费方见 HotUpdateLauncher / HotUpdateCore）
+    buildConfigField "String", "OTA_RUNTIME_VERSION", "\"${otaRuntimeVersion}\""
+    buildConfigField "String", "OTA_PUBLIC_KEY_HEX", "\"${otaPublicKeyHex}\""
     // Explicitly list supported ABIs to exclude the residual `armeabi` (ARMv5)
     // directory. minSdk=23 guarantees armeabi-v7a+ on all devices, but a
     // third-party .so (libconceal.so) ships an armeabi variant that produces an
@@ -167,6 +208,9 @@ dependencies {
   } else {
     implementation jscFlavor
   }
+
+  // JVM 单测：HotUpdateCore 与 Android API 零依赖，验签/回滚逻辑不用起模拟器就能测
+  testImplementation("junit:junit:4.13.2")
 }
 
 // React Native autolinking (RN 0.74 API).

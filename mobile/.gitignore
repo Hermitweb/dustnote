@@ -11,6 +11,12 @@ android/keystore.properties
 android/.keystore-pw.txt
 android/.keystore-base64.txt
 
+# Hot update (OTA): build output, and signing keys — the private key never enters the repo.
+# Only the public key is committed (android/ota-public-key.hex); it lives in the APK.
+dist/
+*.pem
+*.key
+
 # Metro
 .metro-health-check*
 .expo/

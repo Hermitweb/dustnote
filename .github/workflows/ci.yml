@@ -561,7 +561,10 @@ jobs:
           GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.network.timeout=300000'
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug --no-daemon
+          # 同一次调用里顺带跑 JVM 单测（HotUpdateCoreTest：热更新的验签 / 回滚状态机 /
+          # 字节码头校验，纯 JVM、不依赖 Android API）。纯 JS 的热更新包绕过 APK 发版，
+          # 这段逻辑是设备侧唯一的安全兜底，必须每次推送都验。
+          ./gradlew assembleDebug :app:testDebugUnitTest --no-daemon
       - name: Upload APK artifact
         if: always()
         uses: actions/upload-artifact@v5

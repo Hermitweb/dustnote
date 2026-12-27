@@ -866,6 +866,23 @@ const resources = {
         ops_policy_source: '强制升级线来源：{{source}}',
         ops_policy_source_db: '数据库（运行期覆盖）',
         ops_policy_source_env: '环境变量',
+        ops_ota_title: 'Android 热更新（JS OTA）',
+        ops_ota_hint:
+          '只改了 JS 的更新不必发新 APK：把 Release 里的 dustnote-android.bundle 和 dustnote-android.bundle.json 放进服务器 /downloads/ 目录即发布。停发即回滚——设备下次启动会退回内置包。',
+        ops_ota_state_on: '已开启',
+        ops_ota_state_off: '已停发',
+        ops_ota_source: '开关来源：{{source}}',
+        ops_ota_enable: '开启热更新',
+        ops_ota_disable: '停发热更新',
+        ops_ota_turned_on: '热更新已开启',
+        ops_ota_turned_off: '热更新已停发，设备下次启动将回退到内置包',
+        ops_ota_problem_disabled: '开关已关闭，清单不带热更新包。',
+        ops_ota_problem_missing:
+          '未就绪：/downloads/ 下缺少合法的 dustnote-android.bundle 与 .json，或两者 hash 不一致（只替换了一半？）。查看容器日志确认。',
+        ops_ota_version: '包版本',
+        ops_ota_runtime: '适用原生指纹',
+        ops_ota_size: '大小',
+        ops_ota_hash: 'SHA-256',
       },
       cheatsheet: {
         title: '键盘快捷键',
@@ -1906,6 +1923,25 @@ const resources = {
         ops_policy_source: 'Force-update floor source: {{source}}',
         ops_policy_source_db: 'Database (runtime override)',
         ops_policy_source_env: 'Environment variable',
+        ops_ota_title: 'Android hot update (JS OTA)',
+        ops_ota_hint:
+          'JS-only changes need no new APK: put dustnote-android.bundle and dustnote-android.bundle.json from the Release into the server’s /downloads/ directory to publish. Disabling rolls back — devices fall back to the built-in bundle on next launch.',
+        ops_ota_state_on: 'Enabled',
+        ops_ota_state_off: 'Disabled',
+        ops_ota_source: 'Switch source: {{source}}',
+        ops_ota_enable: 'Enable hot update',
+        ops_ota_disable: 'Disable hot update',
+        ops_ota_turned_on: 'Hot update enabled',
+        ops_ota_turned_off:
+          'Hot update disabled; devices revert to the built-in bundle on next launch',
+        ops_ota_problem_disabled:
+          'The switch is off, so the manifest carries no hot-update bundle.',
+        ops_ota_problem_missing:
+          'Not ready: /downloads/ has no valid dustnote-android.bundle and .json, or their hashes disagree (only one of them replaced?). Check the container logs.',
+        ops_ota_version: 'Bundle version',
+        ops_ota_runtime: 'Native runtime fingerprint',
+        ops_ota_size: 'Size',
+        ops_ota_hash: 'SHA-256',
       },
       cheatsheet: {
         title: 'Keyboard Shortcuts',

@@ -579,6 +579,15 @@ const zhCN = {
     log_copied_msg: '错误日志已打印到控制台（adb logcat | grep DustNote 可查看）',
     ok: '确定',
   },
+  // 热更新（Android OTA）：原生下载并验签通过后的提示，见 lib/hot-update.ts
+  ota: {
+    ready_title: '更新已就绪',
+    ready_message: '新版本 {{version}} 已下载，重启应用后生效。未保存的内容会丢失，请先保存。',
+    restart_now: '立即重启',
+    later: '稍后',
+    revert_title: '已回退到内置版本',
+    revert_message: '服务器已撤回本次热更新，重启应用后生效。',
+  },
 };
 
 export default zhCN;

@@ -425,6 +425,40 @@ jobs:
           name: android-apk-${{ steps.build-apk.outputs.signed }}
           path: mobile/android/${{ steps.build-apk.outputs.apk_path }}
           if-no-files-found: error
+      - name: Build Android OTA bundle（JS 热更新包，签名）
+        # 与 APK 同一提交、同一份 node_modules 构建：meta 里的 runtimeVersion 与 APK 的
+        # BuildConfig.OTA_RUNTIME_VERSION 由同一个脚本对同一批原生输入算出。构建完再硬校验一次
+        # 两者确实相等——不等意味着这个包任何设备都装不上，必须在这里失败而不是发布后才发现。
+        # 私钥只在 secret 里；脚本会用仓库内的公钥自验一遍，密钥配错直接失败。
+        # 没配 secret 不阻断发版（只少一个热更新包，APK 照常发布）。
+        env:
+          DUSTNOTE_OTA_PRIVATE_KEY: ${{ secrets.ANDROID_OTA_PRIVATE_KEY }}
+        run: |
+          if [ -z "$DUSTNOTE_OTA_PRIVATE_KEY" ]; then
+            echo "::warning::ANDROID_OTA_PRIVATE_KEY secret not set — skipping the Android OTA bundle (hot update will not be published for this release)"
+            exit 0
+          fi
+          pnpm --filter @dustnote/mobile ota:build
+          pnpm --filter @dustnote/mobile ota:verify
+          APK_RT="$(grep -rhoE 'OTA_RUNTIME_VERSION = "[a-f0-9]{8,}"' \
+            mobile/android/app/build/generated/source/buildConfig/*/com/dustnote/BuildConfig.java \
+            | grep -oE '[a-f0-9]{8,}' | sort -u)"
+          BUNDLE_RT="$(node -p "require('./mobile/dist/ota/dustnote-android.bundle.json').runtimeVersion")"
+          echo "runtimeVersion: apk=[$APK_RT] bundle=[$BUNDLE_RT]"
+          if [ "$APK_RT" != "$BUNDLE_RT" ]; then
+            echo "::error::OTA bundle runtimeVersion ($BUNDLE_RT) does not match the APK ($APK_RT) — no device could ever install this bundle"
+            exit 1
+          fi
+          echo "--- meta ---"
+          cat mobile/dist/ota/dustnote-android.bundle.json
+      - uses: actions/upload-artifact@v5
+        with:
+          name: android-ota
+          path: |
+            mobile/dist/ota/dustnote-android.bundle
+            mobile/dist/ota/dustnote-android.bundle.json
+          # 上一步在缺 secret 时主动跳过，此时没有产物属于预期（已发 warning）
+          if-no-files-found: warn
 
   build-server-zip:
     name: Build Server Deployment Package
@@ -613,6 +647,14 @@ jobs:
             echo "::warning::Android APK is DEBUG-SIGNED (keystore secret missing) — asset renamed with -debug-signed suffix"
           else
             echo "::error::No Android APK artifact found (neither release nor debug)"
+          fi
+
+          # ---- Android 热更新包（JS OTA）：文件名固定，服务端按固定名读取 /downloads/ 下的这两个文件 ----
+          if [ -f artifacts/android-ota/dustnote-android.bundle ] && [ -f artifacts/android-ota/dustnote-android.bundle.json ]; then
+            cp artifacts/android-ota/dustnote-android.bundle artifacts/android-ota/dustnote-android.bundle.json release-assets/
+            echo "✓ Android OTA bundle found"
+          else
+            echo "::warning::Android OTA bundle not found (ANDROID_OTA_PRIVATE_KEY secret missing?)"
           fi
 
           # ---- Windows NSIS 传统安装包（许可页 + 路径选择 + WebView2 检测 + 卸载程序）----
@@ -811,7 +853,11 @@ jobs:
 
             ### 移动端
 
-            - **Android**: 当前需手动下载新版 APK 覆盖安装
+            - **Android**:
+              - 整包更新（原生代码变动）：手动下载新版 APK 覆盖安装
+              - 热更新（仅 JS 改动；自带热更新能力的 APK 起）：把本 Release 的 `dustnote-android.bundle`
+                与 `dustnote-android.bundle.json` 放进服务器的 `/downloads/` 目录即发布，设备启动时
+                自动下载、验签，重启后生效，无需重装。纯 JS 改动因此不必发新 APK
             - **iOS**: 暂未构建（任务说明跳过）
             - **小程序**: 由微信平台审核发布，与应用市场无关
 

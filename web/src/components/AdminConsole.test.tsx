@@ -161,6 +161,23 @@ vi.mock('../lib/toast', () => ({
   toast: { success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() },
 }));
 
+/** GET /config/ota 的默认返回：开关开启、包已就绪；用例可按需替换成「未就绪」 */
+const otaReady = {
+  enabled: true,
+  source: 'env' as const,
+  bundle: {
+    url: 'https://notes.example.com/downloads/dustnote-android.bundle',
+    hash: `sha256:${'a'.repeat(64)}`,
+    size: 2048,
+    version: '2.5.55',
+    runtimeVersion: '0123456789abcdef',
+    signature: 'MEUCIQ==',
+    algorithm: 'ecdsa-p256-sha256' as const,
+  },
+  problem: null,
+};
+let otaStatus: unknown = otaReady;
+
 /** 按路径返回模拟数据；未登记的路径报错，避免「静默返回 undefined」 */
 function routeGet(): void {
   m.get.mockImplementation(async (path: string) => {
@@ -179,6 +196,7 @@ function routeGet(): void {
     }
     if (path === '/config') return m.configView;
     if (path === '/config/server-endpoint') return { serverUrl: 'https://notes.example.com' };
+    if (path === '/config/ota') return otaStatus;
     if (path === '/config/update-policy') {
       return {
         forceUpdateVersion: null,
@@ -213,6 +231,7 @@ describe('AdminConsole', () => {
     m.saveAdminToken.mockClear();
     m.clearAdminToken.mockClear();
     m.loadAdminToken.mockReturnValue(null);
+    otaStatus = otaReady;
     routeGet();
     m.post.mockResolvedValue({ ok: true });
     m.del.mockResolvedValue({ ok: true });
@@ -390,6 +409,32 @@ describe('AdminConsole', () => {
         recommendedClientVersion: '2.5.54',
       })
     );
+  });
+
+  it('配置页：热更新卡片显示开关与当前包，停发 → POST /config/ota', async () => {
+    const r = render(createElement(AdminConsole, { onClose: () => undefined }));
+    await enterConsole(r);
+    fireEvent.click(r.getByText('admin.ops_tab_config'));
+    await waitFor(() => expect(r.queryByText('admin.ops_ota_title')).toBeTruthy());
+    await waitFor(() => expect(r.queryByText('admin.ops_ota_state_on')).toBeTruthy());
+    // 当前会下发的包：版本与原生指纹如实展示，运维据此判断「放了文件怎么没生效」
+    expect(r.queryByText('2.5.55')).toBeTruthy();
+    expect(r.queryByText('0123456789abcdef')).toBeTruthy();
+    fireEvent.click(r.getByText('admin.ops_ota_disable'));
+    await waitFor(() => expect(m.post).toHaveBeenCalledWith('/config/ota', { enabled: false }));
+  });
+
+  it('配置页：热更新未就绪时显示原因，而不是空白', async () => {
+    otaStatus = {
+      enabled: true,
+      source: 'env',
+      bundle: null,
+      problem: 'bundle_missing_or_invalid',
+    };
+    const r = render(createElement(AdminConsole, { onClose: () => undefined }));
+    await enterConsole(r);
+    fireEvent.click(r.getByText('admin.ops_tab_config'));
+    await waitFor(() => expect(r.queryByText('admin.ops_ota_problem_missing')).toBeTruthy());
   });
 
   it('退出管理台 → 清掉会话 token', async () => {

@@ -19,9 +19,17 @@ class MainApplication : Application(), ReactApplication {
         override fun getPackages(): List<ReactPackage> =
           PackageList(this).packages.apply {
             add(ScreenshotPackage())
+            add(HotUpdatePackage())
           }
 
         override fun getJSMainModuleName(): String = "index"
+
+        /**
+         * 热更新：有已安装的 JS 包就加载它，否则返回 null 走 APK 内置包。
+         * 见 HotUpdateCore.selectBundleForLaunch（启动失败自动回退的逻辑在那里）。
+         */
+        override fun getJSBundleFile(): String? =
+          HotUpdateLauncher.selectBundle(this@MainApplication)
 
         override fun getUseDeveloperSupport(): Boolean = BuildConfig.DEBUG
 

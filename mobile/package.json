@@ -14,7 +14,11 @@
     "build:aab": "node scripts/build-android.js bundleRelease",
     "build:ios": "cd ios && xcodebuild -workspace DustNote.xcworkspace -scheme DustNote -configuration Release -archivePath ./build/DustNote.xcarchive archive",
     "build:ios-sim": "xcodebuild -workspace ios/DustNote.xcworkspace -scheme DustNote -configuration Debug -sdk iphonesimulator -derivedDataPath ios/build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "ota:fingerprint": "node scripts/ota-fingerprint.mjs --verbose",
+    "ota:build": "node scripts/ota-build.mjs build",
+    "ota:verify": "node scripts/ota-build.mjs verify --bundle dist/ota/dustnote-android.bundle --meta dist/ota/dustnote-android.bundle.json",
+    "ota:keygen": "node scripts/ota-build.mjs keygen"
   },
   "dependencies": {
     "@dustnote/client-core": "workspace:*",
