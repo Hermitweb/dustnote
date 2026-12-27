@@ -102,7 +102,7 @@ describe('Overview 概览态', () => {
     const label = getAllByText('端到端加密的三个层次')[0] as HTMLElement;
     const btn = label.closest('button') as HTMLElement;
     fireEvent.click(btn);
-    expect(storeState.selectNote).toHaveBeenCalledWith('n-1', { preview: true });
+    expect(storeState.selectNote).toHaveBeenCalledWith('n-1');
   });
 
   it('快捷操作走 window 事件，不依赖 App 往下传 state', async () => {

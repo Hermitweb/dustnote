@@ -7,7 +7,7 @@
  * 深层交互（自动保存防抖 / 右键菜单 / 斜杠命令 / WYSIWYG 双向转换）jsdom 时序脆弱，撤项留 E2E。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render } from '../test/render';
+import { render, fireEvent } from '../test/render';
 
 const H = vi.hoisted(() => ({
   storeState: {
@@ -133,7 +133,7 @@ describe('Editor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetState();
-    H.restoreNoteImages.mockResolvedValue('content');
+    H.restoreNoteImages.mockImplementation(async (s: string) => s);
     H.replaceMissingImageRefs.mockImplementation((s: string) => s);
     H.buildBacklinkIndex.mockReturnValue(new Map());
     H.cachedWikilinks.mockReturnValue([]);
@@ -151,14 +151,24 @@ describe('Editor', () => {
     unmount();
   });
 
-  it('选中笔记 → 渲染编辑区（标题 + 工具条视图切换）', async () => {
+  it('选中笔记 → 默认只读预览；点「编辑」才出现输入框', async () => {
     withNote('n1');
-    const { unmount, container } = render(<Editor />);
+    const { unmount, container, getByText } = render(<Editor />);
     await vi.waitFor(
       () => {
-        // 工具条视图切换 + 预览/编辑内容（标记 # hello 出现在 textarea/preview）
+        // 工具条视图切换在；默认落在预览：正文渲染成 HTML，没有 textarea
         expect(container.textContent).toContain('editor.view_edit');
-        expect(container.textContent).toContain('# hello');
+        expect(container.textContent).toContain('hello');
+        expect(container.querySelector('textarea')).toBeNull();
+      },
+      { timeout: 4000, interval: 20 }
+    );
+    // 显式点「编辑」后才进可编辑态
+    fireEvent.click(getByText('editor.view_edit'));
+    await vi.waitFor(
+      () => {
+        const ta = container.querySelector('textarea') as HTMLTextAreaElement | null;
+        expect(ta?.value).toContain('# hello');
       },
       { timeout: 4000, interval: 20 }
     );

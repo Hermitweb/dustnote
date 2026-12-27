@@ -111,7 +111,7 @@ export function Editor() {
 
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
-  const [mode, setMode] = useState<'edit' | 'preview' | 'split' | 'wysiwyg'>('split');
+  const [mode, setMode] = useState<'edit' | 'preview' | 'split' | 'wysiwyg'>('preview');
   const [showMoveMenu, setShowMoveMenu] = useState(false);
   const [showMore, setShowMore] = useState(false);
   const isTrash = viewMode === 'trash';
@@ -439,14 +439,21 @@ export function Editor() {
     if (viewMode === 'trash' && mode !== 'preview') setMode('preview');
   }, [viewMode, mode]);
 
-  // 概览列表点开笔记：默认落在只读预览（「回来看一眼」的场景，不该一进来就能误触改字）。
-  // 标记由 selectNote 置位，这里消费一次即复位，避免影响之后从侧栏/列表的进入。
-  const openNoteInPreview = useStore((s) => s.openNoteInPreview);
+  // 进入笔记详情的默认模式：只读预览——任何入口（全部笔记列表 / 侧栏 / 概览 / 搜索命中 /
+  // 反链 / 命令面板）点开笔记都一样，改字必须显式点「编辑」。
+  // 例外：新建笔记与从模板新建（createNote* 置 openNoteInEdit）→ 进分屏编辑。
+  // 切到另一篇笔记时也走这里，避免停留在上一篇的编辑态。
   useEffect(() => {
-    if (!openNoteInPreview) return;
+    if (!note?.id) return;
+    if (useStore.getState().openNoteInEdit) {
+      setMode('split');
+      useStore.setState({ openNoteInEdit: false });
+      return;
+    }
     setMode('preview');
-    useStore.setState({ openNoteInPreview: false });
-  }, [openNoteInPreview, note?.id]);
+    // 依赖只跟笔记 id：openNoteInEdit 是一次性标记，进依赖会在复位后把编辑态冲回预览
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note?.id]);
 
   // 防抖自动保存（回收站笔记不自动保存）
   const autoSave = useCallback(() => {
