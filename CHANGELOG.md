@@ -37,6 +37,10 @@
 - **门禁与版本位点**：CI 接入 `test:extensions` / `deploy:check`；bump 清单收编
   `docker-compose.ghcr.yml` 默认值、1Panel 部署示例与管理台 placeholder；测试夹具改用与仓库
   版本解耦的假版本；重新生成 `THIRD_PARTY_NOTICES.md`。
+- **镜像构建：client-core 构建不再编译测试**：剪藏等价性测试 import 了 `extensions/` 下的扩展
+  源码，而 Docker 上下文里没有它（`docker:check` 已特意把测试排除在构建依赖之外），2.5.55 首次
+  构建镜像因此失败。按 server 的既有约定拆出 `client-core/tsconfig.test.json`：构建配置排除
+  `*.test.ts`，`typecheck` 仍覆盖它们。
 
 ### 修复
 
