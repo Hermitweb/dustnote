@@ -1011,7 +1011,7 @@ function IndexBody() {
                     isFavorite: false,
                     folderId,
                   });
-                  Taro.navigateTo({ url: `/pages/note/edit?id=${id}` });
+                  Taro.navigateTo({ url: `/pages/note/edit?id=${id}&edit=1` });
                 } catch (e: any) {
                   if (e?.errMsg?.includes?.('cancel')) return;
                   Taro.showToast({ title: t('common.create_failed'), icon: 'none' });
@@ -1225,7 +1225,7 @@ function IndexBody() {
                   isFavorite: false,
                   folderId,
                 });
-                Taro.navigateTo({ url: `/pages/note/edit?id=${id}` });
+                Taro.navigateTo({ url: `/pages/note/edit?id=${id}&edit=1` });
               } catch (e: any) {
                 if (e?.errMsg?.includes?.('cancel')) return;
                 // 网络不可用：新笔记入离线队列（对齐安卓端，弱网不丢笔记）

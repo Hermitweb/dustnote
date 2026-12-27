@@ -123,7 +123,7 @@ export type RootStackParamList = {
   StandaloneRecover: undefined;
   OnlineRecover: undefined;
   NotesList: undefined;
-  NoteEdit: { noteId: string };
+  NoteEdit: { noteId: string; startInEdit?: boolean };
   Settings: undefined;
   Folders: undefined;
   Trash: undefined;

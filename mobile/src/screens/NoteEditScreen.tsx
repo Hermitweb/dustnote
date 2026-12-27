@@ -111,8 +111,9 @@ export function NoteEditScreen() {
   const [slashQuery, setSlashQuery] = useState('');
   const slashCommands = useMemo(() => filterSlashCommands(slashQuery), [slashQuery]);
   const [foldersLoading, setFoldersLoading] = useState(false);
-  // Markdown 预览（v2.4.4）
-  const [preview, setPreview] = useState(false);
+  // Markdown 预览（v2.4.4）。默认进预览：从列表点开笔记是「看」的场景，
+  // 改字必须显式点「编辑」；新建笔记走 startInEdit 直接进编辑。
+  const [preview, setPreview] = useState(!route.params.startInEdit);
   // 离线入队标记（保存失败且网络不可用）
   const [offlineQueued, setOfflineQueued] = useState(false);
   // 反向链接：引用当前笔记标题的其他笔记（预览模式底部展示）

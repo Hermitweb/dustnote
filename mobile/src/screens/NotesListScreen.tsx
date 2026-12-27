@@ -123,7 +123,7 @@ export function NotesListScreen() {
       folderId,
     });
     void AsyncStorage.setItem(LAST_FOLDER_KEY, folderId);
-    navigation.navigate('NoteEdit', { noteId: newId });
+    navigation.navigate('NoteEdit', { noteId: newId, startInEdit: true });
   };
 
   // 从模板新建:长按 FAB → 选模板 → 选文件夹 → 创建
@@ -627,7 +627,7 @@ export function NotesListScreen() {
                 // 创建后直接进入编辑器（与 Web 端行为一致）；否则只刷列表、
                 // 用户面对一篇没有打开的空笔记（真机实测反馈）
                 void AsyncStorage.setItem('dustnote_last_folder', targetFolderId);
-                navigation.navigate('NoteEdit', { noteId: newId });
+                navigation.navigate('NoteEdit', { noteId: newId, startInEdit: true });
               } catch (err) {
                 // 联机模式网络不可用：入队待同步（离线队列简化版）
                 if (mode === 'online' && isNetworkError(err)) {

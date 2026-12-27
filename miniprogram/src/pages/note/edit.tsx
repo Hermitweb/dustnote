@@ -99,7 +99,11 @@ export default function NoteEdit() {
   const noteRef = useRef(note);
   noteRef.current = note;
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
-  const [preview, setPreview] = useState(false);
+  // 默认进预览：从列表点开笔记是「看」的场景，改字必须显式点「编辑」；
+  // 新建笔记的入口带 edit=1，直接进编辑。
+  const [preview, setPreview] = useState(
+    !(instance && instance.router && instance.router.params && instance.router.params.edit === '1')
+  );
   // 分享创建弹窗：可选密码 / 有效期
   const [shareOpen, setShareOpen] = useState(false);
   const [sharePwd, setSharePwd] = useState('');
