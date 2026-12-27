@@ -216,8 +216,6 @@ const en: typeof zhCN = {
     material_switched: 'Surface material switched',
     font: 'Font',
     font_system: 'System',
-    font_manrope: 'Manrope',
-    font_lxgw: 'LXGW WenKai',
     font_switched: 'Font switched',
     density: 'Density',
     density_comfortable: 'Comfortable',

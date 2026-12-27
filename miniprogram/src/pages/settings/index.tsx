@@ -28,6 +28,8 @@ import {
   detectBackup,
   buildNoteTagLine,
   splitNoteTagLine,
+  FONT_OPTIONS,
+  type DensityOption,
   type BackupPayload,
 } from '@dustnote/shared';
 import { MIN_PASSWORD_LENGTH } from '@dustnote/shared';
@@ -35,13 +37,7 @@ import { accountFileName, backupFileName, notesArchiveFileName } from '@dustnote
 import { AUTOLOCK_OPTIONS, readAutolockMinutes, writeAutolockMinutes } from '../../lib/autolock';
 import { randomUuid } from '../../lib/uuid';
 import { confirmDangerColor } from '../../lib/confirm-color';
-import {
-  useThemeStore,
-  type Theme,
-  type Material,
-  type FontOption,
-  type DensityOption,
-} from '../../state/theme';
+import { useThemeStore, type Theme, type Material } from '../../state/theme';
 import { useModeStore } from '../../lib/mode-store';
 import { getRepo, resetRepoCache } from '../../lib/get-repo';
 import { getCachedPlain, putCachedPlain } from '../../lib/plain-cache';
@@ -135,14 +131,13 @@ export default function Settings() {
     }
   };
 
-  /** 字体档：系统 / Manrope / 霞鹜文楷（与 web preferences.font 同义） */
+  /** 字体档：系统 / Manrope（与 web preferences.font 同义，档位表见 shared/typography） */
   const onFontChange = async () => {
     try {
       const res = await Taro.showActionSheet({
-        itemList: [t('settings.font_system'), t('settings.font_manrope'), t('settings.font_lxgw')],
+        itemList: FONT_OPTIONS.map((f) => (f === 'system' ? t('settings.font_system') : 'Manrope')),
       });
-      const map: FontOption[] = ['system', 'manrope', 'lxgw'];
-      const next = map[res.tapIndex];
+      const next = FONT_OPTIONS[res.tapIndex];
       if (!next) return;
       setFont(next);
       Taro.showToast({ title: t('settings.font_switched'), icon: 'none' });

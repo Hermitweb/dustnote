@@ -9,7 +9,9 @@
  */
 
 import React, { useState, useCallback } from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, Alert, Share } from 'react-native';
+import { View, FlatList, TouchableOpacity, Alert, Share } from 'react-native';
+import { createSheet, useSpacing } from '../lib/typography';
+import { Text } from '../components/Text';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
@@ -46,6 +48,7 @@ interface ShareItem {
 
 export function SharesScreen() {
   const colors = useColors();
+  const spacing = useSpacing();
   const { t } = useTranslation();
   const masterKey = useAuthStore((s) => s.masterKey);
   const [shares, setShares] = useState<ShareItem[]>([]);
@@ -231,7 +234,7 @@ export function SharesScreen() {
               )}
             </View>
           )}
-          contentContainerStyle={{ paddingBottom: 40 }}
+          contentContainerStyle={{ paddingBottom: spacing(40) }}
         />
       )}
     </View>
@@ -239,7 +242,7 @@ export function SharesScreen() {
 }
 
 function makeStyles(c: ReturnType<typeof useColors>) {
-  return StyleSheet.create({
+  return createSheet({
     container: { flex: 1, backgroundColor: 'transparent' },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
     hint: { fontSize: 14, color: c.muted, textAlign: 'center', marginTop: 8 },

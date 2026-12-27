@@ -27,6 +27,8 @@ export * from './net-utils.js';
 export * from './error-codes.js';
 // 动效令牌（§3.3）：四端共用的唯一一份时长与曲线，CSS 侧由 ui:check 断言与此一致
 export * from './motion.js';
+// 排版偏好（字体 / 密度档位与数值）：四端共用，避免同一设置在三端各写一份
+export * from './typography.js';
 // 图标名字表（三端同名同图，图形源 = lucide）
 export * from './icons.js';
 export * from './illustrations.js';

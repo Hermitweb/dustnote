@@ -62,10 +62,11 @@ describe('theme', () => {
       expect(document.documentElement.style.getPropertyValue('--mn-density')).toBe('1');
     });
 
-    it('未知 density 落到 standard', () => {
+    it('已下线的字体档回落到 system，密度照常生效', () => {
       applyTypography('system', 'standard');
-      // 设置为未知值也应该不报错
-      applyTypography('lxgw', 'compact');
+      // 老存储里可能还留着 lxgw（该档已全端下线）：不报错，且回落到系统字体
+      applyTypography('lxgw' as never, 'compact');
+      expect(document.documentElement.style.getPropertyValue('--mn-font')).toContain('system-ui');
       expect(document.documentElement.style.getPropertyValue('--mn-density')).toBe('0.9');
     });
   });

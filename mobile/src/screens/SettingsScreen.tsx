@@ -16,9 +16,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   View,
-  Text,
   TouchableOpacity,
-  StyleSheet,
   ScrollView,
   Alert,
   Modal,
@@ -26,6 +24,8 @@ import {
   Switch,
   Platform,
 } from 'react-native';
+import { createSheet, useSpacing } from '../lib/typography';
+import { Text } from '../components/Text';
 import { FTextInput } from '../components/FTextInput';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -36,6 +36,7 @@ import { useModeStore } from '../lib/mode-store';
 import { getScreenshotAllowed, setScreenshotAllowed } from '../lib/screenshot';
 import { getDiagnosticsEnabled, setDiagnosticsEnabled } from '../lib/diagnostics';
 import { useLanguageStore, type AppLanguage } from '../lib/i18n';
+import { useTypographyStore } from '../state/typography';
 import { errorText } from '../lib/error-text';
 import { createRepository } from '../lib/repository';
 import {
@@ -49,6 +50,7 @@ import {
 import type { AppMode, Preferences } from '@dustnote/shared';
 import { MIN_PASSWORD_LENGTH } from '@dustnote/shared';
 import { AUTO_LOCK_OPTIONS } from '@dustnote/shared';
+import { DENSITY_OPTIONS, FONT_OPTIONS } from '@dustnote/shared';
 import { accountFileName, backupFileName, dateStamp, notesArchiveFileName } from '@dustnote/shared';
 import {
   decryptString,
@@ -93,6 +95,7 @@ const LANG_OPTIONS: Array<{ lang: AppLanguage; key: string }> = [
 export function SettingsScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const colors = useColors();
+  const spacing = useSpacing();
   const { t } = useTranslation();
   const lock = useAuthStore((s) => s.lock);
   const mode = useThemeStore((s) => s.mode);
@@ -107,6 +110,10 @@ export function SettingsScreen() {
   const setAutoLock = useAutoLockStore((s) => s.setMinutes);
   const reducedMotion = useReducedMotionStore((s) => s.enabled);
   const setReducedMotion = useReducedMotionStore((s) => s.setEnabled);
+  const font = useTypographyStore((s) => s.font);
+  const setFont = useTypographyStore((s) => s.setFont);
+  const density = useTypographyStore((s) => s.density);
+  const setDensity = useTypographyStore((s) => s.setDensity);
 
   const MATERIAL_OPTIONS = [
     { value: 'glass' as const, key: 'settings.material_glass' },
@@ -1032,7 +1039,7 @@ export function SettingsScreen() {
         </View>
         {/* 材质档：与 web 的 data-effect、小程序的 material-flat 同一语义。
             通透近似吃的是合成开销，低配机与省电模式必须有退路 */}
-        <View style={[styles.modeRow, { marginTop: 10 }]}>
+        <View style={[styles.modeRow, { marginTop: spacing(10) }]}>
           {MATERIAL_OPTIONS.map((opt) => {
             const active = material === opt.value;
             return (
@@ -1051,8 +1058,54 @@ export function SettingsScreen() {
             );
           })}
         </View>
+        {/* 字体档：与 web / 小程序同一套档位（shared/typography）。
+            移动端此前**没有这一项**——文档 §13.5 把「主题/字体/密度」标成 ✅，
+            但 mobile/src 里连一个字体设置都找不到，选了也不会有任何变化。
+            现在由 components/Text 注入 fontFamily（RN 的 Text 不继承父级字体）。 */}
+        <View style={[styles.modeRow, { marginTop: spacing(10) }]}>
+          <Text style={styles.groupLabel}>{t('settings.font')}</Text>
+          {FONT_OPTIONS.map((opt) => {
+            const active = font === opt;
+            return (
+              <TouchableOpacity
+                key={opt}
+                style={[
+                  styles.modeChip,
+                  active && { backgroundColor: colors.mint600, borderColor: colors.mint600 },
+                ]}
+                onPress={() => setFont(opt)}
+              >
+                <Text style={[styles.modeChipText, active && { color: colors.onAccent }]}>
+                  {opt === 'system' ? t('settings.font_system') : 'Manrope'}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+        {/* 密度档：与 web 同一个旋钮（字号 / 行高 / 间距同乘），
+            由 lib/typography 的 createSheet 在每屏样式表上生效 */}
+        <View style={[styles.modeRow, { marginTop: spacing(10) }]}>
+          <Text style={styles.groupLabel}>{t('settings.density')}</Text>
+          {DENSITY_OPTIONS.map((opt) => {
+            const active = density === opt;
+            return (
+              <TouchableOpacity
+                key={opt}
+                style={[
+                  styles.modeChip,
+                  active && { backgroundColor: colors.mint600, borderColor: colors.mint600 },
+                ]}
+                onPress={() => setDensity(opt)}
+              >
+                <Text style={[styles.modeChipText, active && { color: colors.onAccent }]}>
+                  {t(`settings.density_${opt}`)}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
         {/* 降低动效（A11Y）：RN 没有 CSS 媒体查询，显式开关由 lib/motion 消费 */}
-        <View style={[styles.switchRow, { marginTop: 10 }]}>
+        <View style={[styles.switchRow, { marginTop: spacing(10) }]}>
           <Text style={styles.rowLabel}>{t('settings.reduced_motion')}</Text>
           <Switch value={reducedMotion} onValueChange={setReducedMotion} />
         </View>
@@ -1284,7 +1337,7 @@ export function SettingsScreen() {
             </TouchableOpacity>
           </View>
           {devicesLoading ? (
-            <View style={{ padding: 24, alignItems: 'center' }}>
+            <View style={{ padding: spacing(24), alignItems: 'center' }}>
               <ActivityIndicator color={colors.mint600} />
             </View>
           ) : (
@@ -1514,10 +1567,10 @@ export function SettingsScreen() {
             <>
               <View
                 style={{
-                  padding: 16,
+                  padding: spacing(16),
                   backgroundColor: colors.card,
                   borderRadius: 8,
-                  marginVertical: 12,
+                  marginVertical: spacing(12),
                 }}
               >
                 <Text
@@ -1557,7 +1610,7 @@ export function SettingsScreen() {
               </TouchableOpacity>
             </>
           ) : (
-            <ActivityIndicator style={{ marginTop: 24 }} />
+            <ActivityIndicator style={{ marginTop: spacing(24) }} />
           )}
         </View>
       </Modal>
@@ -1607,7 +1660,7 @@ function Row({
 
 // 根据当前颜色生成样式；仅在 isDark 变化时重新创建
 function makeStyles(c: ReturnType<typeof useColors>) {
-  return StyleSheet.create({
+  return createSheet({
     container: { flex: 1, backgroundColor: 'transparent' },
     section: { padding: 16 },
     sectionTitle: {
@@ -1644,6 +1697,9 @@ function makeStyles(c: ReturnType<typeof useColors>) {
     },
     rowLabel: { fontSize: 15, color: c.fg },
     rowDetail: { fontSize: 13, color: c.muted },
+    // 分组小标题：和 chips 同一个行容器（modeRow 是 flex-wrap），占满整行后
+    // chips 自动换到下一行，不必再单独排版一套「标题 + 行」的间距
+    groupLabel: { fontSize: 12, color: c.muted, width: '100%' },
     modeRow: {
       flexDirection: 'row',
       flexWrap: 'wrap',

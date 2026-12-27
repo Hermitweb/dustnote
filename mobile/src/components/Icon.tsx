@@ -87,7 +87,7 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import { type ComponentProps } from 'react';
-import { Text } from 'react-native';
+import { Text } from './Text';
 import { useColors } from '../theme';
 import { ICON_SOURCES, isIconName, type IconGlyph, type IconName } from '@dustnote/shared';
 

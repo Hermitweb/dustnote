@@ -216,8 +216,6 @@ const zhCN = {
     material_switched: '已切换界面材质',
     font: '字体',
     font_system: '系统字体',
-    font_manrope: 'Manrope',
-    font_lxgw: '霞鹜文楷',
     font_switched: '已切换字体',
     density: '密度',
     density_comfortable: '舒适',

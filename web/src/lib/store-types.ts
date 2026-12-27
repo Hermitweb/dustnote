@@ -5,6 +5,7 @@
  */
 
 import type { NoteCipherEnvelope, MergeableNote, FieldConflict } from '@dustnote/client-core';
+import type { DensityOption, FontOption } from '@dustnote/shared';
 
 export type { NoteCipherEnvelope };
 
@@ -65,8 +66,8 @@ export type Mode = 'light' | 'dark' | 'auto';
 export interface Preferences {
   theme: ThemeId;
   mode: Mode;
-  font: 'system' | 'manrope' | 'lxgw';
-  density: 'comfortable' | 'standard' | 'compact';
+  font: FontOption;
+  density: DensityOption;
   autoLock: number;
   language: 'zh-CN' | 'en';
 }

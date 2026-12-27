@@ -242,8 +242,12 @@ export function emojiHits(line) {
   return n;
 }
 
-/** 参与 emoji 棘轮的界面源码（测试、i18n 词典、注释都不算） */
-const EMOJI_DIRS = ['web/src', 'mobile/src', 'miniprogram/src'];
+/**
+ * 参与 emoji 棘轮的界面源码（测试、i18n 词典、注释都不算）。
+ * `extensions` 也进来：浏览器扩展的 popup 是界面，且它不在任何构建链里，
+ * 曾经就这么漂出过一个当 logo 用的 emoji（其余端早已归零）。
+ */
+const EMOJI_DIRS = ['web/src', 'mobile/src', 'miniprogram/src', 'extensions'];
 const EMOJI_SKIP = /\.test\.|i18n|locales|node_modules/;
 
 /**
@@ -309,6 +313,108 @@ export function scanMotionSync(motionTs, tokensCss, mpGenerated, mpAppScss) {
       rule: 'motion',
       msg: 'app.scss 又自己定义了时长/曲线变量：那是第二套尺子，删掉、用生成出来的 --duration-* / --ease',
     });
+  return findings;
+}
+
+/**
+ * 小程序密度接线：app.scss 里不允许再手写「不随 --mn-density 缩放的字号/间距」。
+ *
+ * 为什么单独扫：小程序没有 Tailwind，密度不能靠 `text-*` / `spacing-*` 工具类接线，
+ * 只能把每条 `font-size` / `padding` / `margin` / `gap` 声明改成
+ * `calc(Nrpx * var(--mn-density))`。漏一条不会构建失败，只会让「紧凑档」看起来
+ * 只改了一半——这正是本轮修掉的半死控件。
+ */
+export function scanMpDensity(mpAppScss) {
+  const findings = [];
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = strip(mpAppScss);
+  for (const opt of ['comfortable', 'standard', 'compact']) {
+    if (!new RegExp('\\.density-' + opt + '\\s*\\{[^}]*--mn-density\\s*:').test(css)) {
+      findings.push({
+        rule: 'mp-density',
+        msg: `.density-${opt} 没有设置 --mn-density：这一档在小程序里不会生效`,
+      });
+    }
+  }
+  if (!/(^|\n)\s*page\s*\{[^}]*--mn-density\s*:\s*1\s*;/.test(css)) {
+    findings.push({
+      rule: 'mp-density',
+      msg: 'page 缺 --mn-density: 1 默认值：未挂 density-* 类时 calc() 会失效',
+    });
+  }
+  const props =
+    'font-size|padding|padding-top|padding-right|padding-bottom|padding-left|padding-horizontal|padding-vertical|margin|margin-top|margin-right|margin-bottom|margin-left|margin-horizontal|margin-vertical|gap|row-gap|column-gap';
+  const declRe = new RegExp('^\\s*(' + props + ')\\s*:\\s*([\\s\\S]*?)\\s*$');
+  const bad = [];
+  for (const chunk of css.split(/[;{}]/)) {
+    const m = declRe.exec(chunk);
+    if (!m) continue;
+    const value = m[2];
+    if (!/\d+rpx/.test(value)) continue;
+    // calc(...) 里可以是 var(--mn-density)（该缩）或 env(safe-area)（不该缩）。
+    // 把整段 calc 剥掉后仍剩裸 rpx，就是漏接线。
+    const outsideCalc = value.replace(/calc\([^)]*\)/g, '');
+    if (/\d+rpx/.test(outsideCalc)) bad.push(m[0].trim());
+  }
+  if (bad.length) {
+    findings.push({
+      rule: 'mp-density',
+      msg:
+        `小程序有 ${bad.length} 条字号/间距声明不随密度缩放：` +
+        bad.slice(0, 6).join(' ; ') +
+        '。请写成 calc(Nrpx * var(--mn-density))。',
+    });
+  }
+  return findings;
+}
+
+/**
+ * web 正文（.prose）密度接线：Markdown 阅读面的字号必须跟着 --mn-density。
+ *
+ * 为什么单独扫：Tailwind 的 fontSize 映射只覆盖工具类（text-sm 等），而 .prose 是
+ * 手写的阅读排版，字号写在 index.css 里。它不读 --mn-density 时，设置里的密度
+ * 在笔记正文这一最大面积上完全无效——移动端已经跟随，web 不跟随就是端间不一致。
+ * em / % 是相对单位（随父级缩放），不在此列。
+ */
+export function scanProseDensity(indexCss) {
+  const findings = [];
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = strip(indexCss);
+  const blockRe = /([^{}]+)\{([^{}]*)\}/g;
+  let m;
+  while ((m = blockRe.exec(css)) !== null) {
+    const selector = m[1].trim();
+    if (!/\.prose(\b|[^{]*)\s/.test(selector) && selector !== '.prose') continue;
+    const body = m[2];
+    const fm = /(?:^|;)\s*font-size\s*:\s*([^;]+);/.exec(body);
+    if (!fm) continue;
+    const value = fm[1].trim();
+    if (/--mn-density/.test(value)) continue;
+    // em / % / 关键字（inherit…）是相对的或继承的，天然跟随父级密度
+    if (/^(?:[\d.]+(?:em|%|lh)|inherit|initial|unset|revert|smaller|larger)$/.test(value)) continue;
+    findings.push({
+      rule: 'prose-density',
+      msg:
+        `.prose 的 font-size 写死成 ${value}（选择器 ${selector.split(',').pop().trim()}）：` +
+        '正文不随密度档缩放。请写成 calc(Nrem * var(--mn-density, 1))。',
+    });
+  }
+  /*
+   * 分屏阅读面的行高是同一条联动：写成裸数字（如 1.65）会让这一面在舒适/紧凑档
+   * 脱离 --mn-line-height。允许 calc(...) 或 var(...)。
+   */
+  const split = /\.paper-sheet--split\s+\.prose\s*\{([^}]*)\}/.exec(css);
+  if (split) {
+    const lh = /line-height\s*:\s*([^;]+);/.exec(split[1]);
+    if (lh && !/--mn-/.test(lh[1])) {
+      findings.push({
+        rule: 'prose-density',
+        msg:
+          `分屏 .prose 的 line-height 写死成 ${lh[1].trim()}：请改用 var(--mn-line-height) ` +
+          '或其 calc() 倍率，否则分屏阅读面不随密度档。',
+      });
+    }
+  }
   return findings;
 }
 
@@ -604,6 +710,8 @@ export async function run() {
       read('miniprogram/src/styles/mp-illustrations.scss')
     ),
     ...scanMotionSync(motionTs, tokensCss, mpGenerated, mpAppScss),
+    ...scanMpDensity(mpAppScss),
+    ...scanProseDensity(indexCss),
     ...scanIconParity(
       read('shared/src/icons.ts'),
       read('web/src/components/Icon.tsx'),
@@ -629,17 +737,17 @@ export async function run() {
     for (const f of walk(path.join(ROOT, dir))) {
       const rel = path.relative(ROOT, f).replace(/\\/g, '/');
       if (EMOJI_SKIP.test(rel)) continue;
-      if (!/\.(tsx|jsx|scss|css)$/.test(rel)) continue;
+      if (!/\.(tsx|jsx|scss|css|html)$/.test(rel)) continue;
       emojiSources.push([rel, fs.readFileSync(f, 'utf8')]);
     }
   }
   /*
-   * 颜色字面量：四端源码都扫，但**按文件名去重**。上一版把 emojiSources
-   * （tsx/jsx/scss/css）与 walk()（含 .ts/.tsx）两个循环直接叠在一起，
-   * 于是一个 .tsx 里的违例被报两遍 —— 同一处报两条，"发现 N 处"这个数字
-   * 就失去意义了，而那正是门禁最要紧的东西。
+   * 颜色字面量：只扫四端源码，按文件名去重（同一处报两条会让"发现 N 处"失去意义）。
+   * 不扫 emojiSources 里的 extensions：popup.html 是一段手写 CSS
+   * （`background: #16a34a` 之类），纳进来只会得到一堆误报——
+   * 扩展的配色纪律与产品令牌本来就是两套。
    */
-  const colorSources = new Map(emojiSources);
+  const colorSources = new Map();
   for (const dir of ['web/src', 'desktop/src', 'mobile/src', 'miniprogram/src']) {
     for (const fp of walk(path.join(ROOT, dir))) {
       const rel = path.relative(ROOT, fp).replace(/\\/g, '/');

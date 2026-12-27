@@ -17,15 +17,9 @@
  */
 
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import {
-  View,
-  Text,
-  FlatList,
-  TouchableOpacity,
-  StyleSheet,
-  RefreshControl,
-  Alert,
-} from 'react-native';
+import { View, FlatList, TouchableOpacity, RefreshControl, Alert } from 'react-native';
+import { createSheet, useSpacing } from '../lib/typography';
+import { Text } from '../components/Text';
 import { noteAad, type NoteRow, formatNoteStamp } from '@dustnote/shared';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../state/auth';
@@ -46,6 +40,7 @@ interface NotePlaintext {
 
 export function TrashScreen() {
   const colors = useColors();
+  const spacing = useSpacing();
   const { t } = useTranslation();
   const masterKey = useAuthStore((s) => s.masterKey);
   const mode = useModeStore((s) => s.mode);
@@ -220,14 +215,14 @@ export function TrashScreen() {
             </View>
           </View>
         )}
-        contentContainerStyle={{ paddingBottom: 20 }}
+        contentContainerStyle={{ paddingBottom: spacing(20) }}
       />
     </View>
   );
 }
 
 function makeStyles(c: ReturnType<typeof useColors>) {
-  return StyleSheet.create({
+  return createSheet({
     container: { flex: 1, backgroundColor: 'transparent' },
     toolbar: {
       flexDirection: 'row',

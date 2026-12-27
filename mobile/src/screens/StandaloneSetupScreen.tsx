@@ -15,16 +15,10 @@
  */
 
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  ScrollView,
-  Image,
-} from 'react-native';
+import { View, TouchableOpacity, Alert, ScrollView, Image } from 'react-native';
+import { createSheet } from '../lib/typography';
+import { Text } from '../components/Text';
+import { TextInput } from '../components/TextInput';
 import logoImage from '../assets/logo.png';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../state/auth';
@@ -167,7 +161,7 @@ export function StandaloneSetupScreen() {
 }
 
 function makeStyles(c: ReturnType<typeof useColors>) {
-  return StyleSheet.create({
+  return createSheet({
     container: {
       flexGrow: 1,
       padding: 24,

@@ -21,6 +21,7 @@ import type { AppMode, AutostartApi, UpdaterApi } from '@dustnote/shared';
 import { MIN_PASSWORD_LENGTH } from '@dustnote/shared';
 import { accountFileName } from '@dustnote/shared';
 import { AUTO_LOCK_OPTIONS } from '@dustnote/shared';
+import { DENSITY_OPTIONS, FONT_OPTIONS } from '@dustnote/shared';
 import { getWindowBridge } from '@dustnote/shared';
 import { authedFetch, api } from '../lib/store-helpers';
 import { errorText } from '../lib/error-text';
@@ -577,7 +578,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                 {t('settings.font')}
               </label>
               <div className="flex gap-2">
-                {(['system', 'manrope', 'lxgw'] as const).map((f) => (
+                {FONT_OPTIONS.map((f) => (
                   <button
                     key={f}
                     onClick={() => setPreferences({ font: f })}
@@ -587,11 +588,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                         : 'border-surface-border text-surface-fg hover:bg-surface-bg'
                     }`}
                   >
-                    {f === 'system'
-                      ? t('settings.font_system')
-                      : f === 'manrope'
-                        ? 'Manrope'
-                        : t('settings.font_lxgw')}
+                    {f === 'system' ? t('settings.font_system') : 'Manrope'}
                   </button>
                 ))}
               </div>
@@ -603,7 +600,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                 {t('settings.density')}
               </label>
               <div className="flex gap-2">
-                {(['comfortable', 'standard', 'compact'] as const).map((d) => (
+                {DENSITY_OPTIONS.map((d) => (
                   <button
                     key={d}
                     onClick={() => setPreferences({ density: d })}
@@ -613,11 +610,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                         : 'border-surface-border text-surface-fg hover:bg-surface-bg'
                     }`}
                   >
-                    {d === 'comfortable'
-                      ? t('settings.density_comfortable')
-                      : d === 'standard'
-                        ? t('settings.density_standard')
-                        : t('settings.density_compact')}
+                    {t(`settings.density_${d}`)}
                   </button>
                 ))}
               </div>

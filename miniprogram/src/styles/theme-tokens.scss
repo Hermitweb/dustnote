@@ -1,7 +1,8 @@
 /* 生成文件，请勿手改 —— 由 scripts/gen-mp-tokens.mjs 从 @dustnote/shared 的主题种子派生。
  * 想改颜色改 shared/src/theme-seeds.ts；想改变量名改 scripts/gen-mp-tokens.mjs 的 VAR_MAP。
  * 主题：liquid-glass（小程序固定一套，不做 7 主题切换：weapp 包体与审核成本不值）
- * 动效令牌同样来自 shared/src/motion.ts —— 想改时长改那里，别改本文件。 */
+ * 动效令牌同样来自 shared/src/motion.ts —— 想改时长改那里，别改本文件。
+ * 排版密度来自 shared/src/typography.ts 的 DENSITY_PRESETS。 */
 
 /* 浅色默认值（page 元素选择器，优先级最低）+ 动效令牌（与 shared/src/motion.ts 同源） */
 page {
@@ -37,6 +38,12 @@ page {
   --duration-med: 180ms;
   --duration-slow: 240ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
+  --mn-density-comfortable: 1.08;
+  --mn-line-height-comfortable: 1.85;
+  --mn-density-standard: 1;
+  --mn-line-height-standard: 1.6;
+  --mn-density-compact: 0.9;
+  --mn-line-height-compact: 1.35;
 }
 
 /* 系统深色：仅在没有手动主题类时生效 */

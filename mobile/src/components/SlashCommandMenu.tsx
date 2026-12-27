@@ -3,7 +3,9 @@
  */
 
 import React from 'react';
-import { Text, TouchableOpacity, FlatList, StyleSheet, Animated } from 'react-native';
+import { TouchableOpacity, FlatList, StyleSheet, Animated } from 'react-native';
+import { createSheet } from '../lib/typography';
+import { Text } from './Text';
 import type { SlashCommand } from '../lib/slash-commands';
 import { slashLabel } from '../lib/slash-commands';
 import type { ThemeColors } from '../theme';
@@ -56,7 +58,7 @@ export function SlashCommandMenu({ commands, visible, onSelect, colors }: Props)
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createSheet({
   container: {
     position: 'absolute',
     bottom: 60,

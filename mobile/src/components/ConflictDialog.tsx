@@ -7,7 +7,9 @@
  */
 
 import React, { useState } from 'react';
-import { Modal, View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
+import { Modal, View, ScrollView, TouchableOpacity } from 'react-native';
+import { createSheet } from '../lib/typography';
+import { Text } from './Text';
 import { useTranslation } from 'react-i18next';
 import { useColors } from '../theme';
 import { useConflictStore, type PendingConflict } from '../state/conflict-store';
@@ -149,7 +151,7 @@ export function ConflictDialog(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createSheet({
   overlay: {
     flex: 1,
     justifyContent: 'center',

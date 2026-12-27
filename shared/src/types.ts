@@ -2,6 +2,9 @@
  * DustNote 公共类型定义
  */
 
+// 排版偏好（字体 / 密度）的档位表在 typography.ts，四端共用
+import type { DensityOption, FontOption } from './typography.js';
+
 export type NoteId = string;
 export type ShareId = string;
 export type TagId = string;
@@ -103,8 +106,8 @@ export interface UserPreferences {
     | 'minimal-white'
     | 'liquid-glass';
   mode: 'light' | 'dark' | 'auto';
-  font: 'system' | 'manrope' | 'lxgw';
-  density: 'comfortable' | 'standard' | 'compact';
+  font: FontOption;
+  density: DensityOption;
   autoLockMinutes: number;
   language: 'zh-CN' | 'zh-TW' | 'en';
 }
@@ -182,8 +185,8 @@ export type AppearanceMode = 'light' | 'dark' | 'auto';
 export interface Preferences {
   theme: ThemeId;
   mode: AppearanceMode;
-  font: 'system' | 'manrope' | 'lxgw';
-  density: 'comfortable' | 'standard' | 'compact';
+  font: FontOption;
+  density: DensityOption;
   autoLock: number;
   language: 'zh-CN' | 'en';
 }

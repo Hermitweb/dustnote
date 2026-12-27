@@ -8,6 +8,12 @@
  */
 import { create } from 'zustand';
 import Taro from '@tarojs/taro';
+import {
+  DENSITY_OPTIONS,
+  FONT_OPTIONS,
+  type DensityOption,
+  type FontOption,
+} from '@dustnote/shared';
 
 export type Theme = 'light' | 'dark' | 'auto';
 
@@ -23,9 +29,10 @@ export type Material = 'glass' | 'flat';
  * 小程序此前根本没有这两个设置项，服务端 preferences 里却是固定列，
  * 三端「同一个设置」在小程序里无处可改——这里补齐，并真正生效：
  * 由 rootClassOf 拼出 font-* / density-* 根类，app.scss 定义对应 CSS 变量。
+ *
+ * 档位表从 `@dustnote/shared/typography` 取：此前小程序自己写了一份
+ * `FontOption = 'system' | 'manrope' | 'lxgw'`，与 web 各自漂移。
  */
-export type FontOption = 'system' | 'manrope' | 'lxgw';
-export type DensityOption = 'comfortable' | 'standard' | 'compact';
 
 const STORAGE_KEY = 'dustnote_theme';
 const MATERIAL_KEY = 'dustnote_material';
@@ -167,8 +174,8 @@ function readInitialMaterial(): Material {
 
 function readInitialFont(): FontOption {
   try {
-    const v = Taro.getStorageSync(FONT_KEY) as FontOption | '';
-    if (v === 'system' || v === 'manrope' || v === 'lxgw') return v;
+    const v = Taro.getStorageSync(FONT_KEY);
+    if (FONT_OPTIONS.includes(v as FontOption)) return v as FontOption;
   } catch {
     /* ignore */
   }
@@ -177,8 +184,8 @@ function readInitialFont(): FontOption {
 
 function readInitialDensity(): DensityOption {
   try {
-    const v = Taro.getStorageSync(DENSITY_KEY) as DensityOption | '';
-    if (v === 'comfortable' || v === 'standard' || v === 'compact') return v;
+    const v = Taro.getStorageSync(DENSITY_KEY);
+    if (DENSITY_OPTIONS.includes(v as DensityOption)) return v as DensityOption;
   } catch {
     /* ignore */
   }

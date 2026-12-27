@@ -11,6 +11,8 @@ import {
   scanClassDiscipline,
   scanWiring,
   scanMotionSync,
+  scanMpDensity,
+  scanProseDensity,
   scanEmoji,
   scanDeadDarkVariant,
   scanHardcodedInk,
@@ -191,6 +193,87 @@ test('动效同源：app.scss 再自己定义一套尺子要报', () => {
 test('动效同源：源头解析不出来时必须报，而不是静默通过', () => {
   const got = scanMotionSync('export const MOTION = {};', TOKENS_OK, MP_GEN_OK, '');
   assert.ok(got.length >= 1, 'motion.ts 结构变了要立刻知道');
+});
+
+/* ── 小程序密度接线 ───────────────────────────────────────────────── */
+const MP_DENSITY_OK = [
+  'page { --mn-density: 1; font-size: calc(28rpx * var(--mn-density)); }',
+  '.density-comfortable { --mn-density: var(--mn-density-comfortable); }',
+  '.density-standard { --mn-density: var(--mn-density-standard); }',
+  '.density-compact { --mn-density: var(--mn-density-compact); }',
+  '.card { padding: calc(28rpx * var(--mn-density)) calc(32rpx * var(--mn-density)); }',
+  '.menu { padding: calc(16rpx * var(--mn-density)) calc(24rpx * var(--mn-density)) calc(24rpx + env(safe-area-inset-bottom)); }',
+  '.icon { border: 1rpx solid var(--border); border-radius: 8rpx; }',
+].join('\n');
+
+test('小程序密度：三档接线齐全、字号/间距都随 --mn-density 时不报', () => {
+  assert.deepEqual(scanMpDensity(MP_DENSITY_OK), []);
+});
+
+test('小程序密度：漏挂 --mn-density 的档位要报', () => {
+  const got = scanMpDensity(
+    MP_DENSITY_OK.replace('.density-compact { --mn-density: var(--mn-density-compact); }', '')
+  );
+  assert.equal(got.length, 1, JSON.stringify(got));
+  assert.match(got[0].msg, /density-compact/);
+});
+
+test('小程序密度：page 缺默认值要报（未挂类时 calc 失效）', () => {
+  const got = scanMpDensity(MP_DENSITY_OK.replace('page { --mn-density: 1;', 'page {'));
+  assert.ok(
+    got.some((f) => /默认值/.test(f.msg)),
+    JSON.stringify(got)
+  );
+});
+
+test('小程序密度：手写死 rpx 的字号/间距要报，safe-area 的 calc 不误伤', () => {
+  const got = scanMpDensity(
+    MP_DENSITY_OK +
+      '\n.note { font-size: 24rpx; margin-top: 12rpx; }' +
+      '\n.safe { padding: calc(24rpx + env(safe-area-inset-bottom)); }'
+  );
+  assert.equal(got.length, 1, JSON.stringify(got));
+  assert.match(got[0].msg, /font-size: 24rpx/);
+  assert.match(got[0].msg, /margin-top: 12rpx/);
+  assert.doesNotMatch(got[0].msg, /safe/);
+  assert.doesNotMatch(got[0].msg, /padding: 8rpx/);
+});
+
+/* ── web 正文（.prose）密度接线 ────────────────────────────────────── */
+const PROSE_OK = [
+  '.prose { font-size: calc(1rem * var(--mn-density, 1)); line-height: var(--mn-line-height, 1.7); }',
+  '.prose h1 { font-size: calc(1.875rem * var(--mn-density, 1)); }',
+  '.prose h2 { font-size: calc(1.5rem * var(--mn-density, 1)); }',
+  '.prose h3 { font-size: calc(1.25rem * var(--mn-density, 1)); }',
+  '.prose code { font-size: 0.9em; }',
+  '@media (min-width: 1024px) { .paper-sheet--split .prose { line-height: calc(var(--mn-line-height, 1.6) * 1.03125); } }',
+].join('\n');
+
+test('web 正文密度：字号随 --mn-density、相对单位与分屏行高跟随时不报', () => {
+  assert.deepEqual(scanProseDensity(PROSE_OK), []);
+});
+
+test('web 正文密度：写死 rem 的标题字号要报（正文不随密度＝设置是假的）', () => {
+  const got = scanProseDensity(
+    '.prose { font-size: calc(1rem * var(--mn-density, 1)); }' +
+      '\n.prose h2 { font-size: 1.5rem; }'
+  );
+  assert.equal(got.length, 1, JSON.stringify(got));
+  assert.match(got[0].msg, /1\.5rem/);
+  assert.match(got[0].msg, /prose h2/);
+});
+
+test('web 正文密度：分屏行高写死成裸数字要报（脱离 --mn-line-height）', () => {
+  const got = scanProseDensity(
+    '.prose { font-size: calc(1rem * var(--mn-density, 1)); }' +
+      '\n@media (min-width: 1024px) { .paper-sheet--split .prose { line-height: 1.65; } }'
+  );
+  assert.equal(got.length, 1, JSON.stringify(got));
+  assert.match(got[0].msg, /1\.65/);
+});
+
+test('web 正文密度：非 prose 的硬编码字号不归这条管（避免越界误报）', () => {
+  assert.deepEqual(scanProseDensity('.note-row { font-size: 13px; }'), []);
 });
 
 /* ── emoji 棘轮 ───────────────────────────────────────────────────── */

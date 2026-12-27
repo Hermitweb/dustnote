@@ -8,7 +8,13 @@
  * 详见 docs/ui-optimization.md §1（U-2 / U-3）与 §2.2（玻璃三档）。
  */
 
-import { THEME_SEEDS, buildThemeTokens } from '@dustnote/shared';
+import {
+  THEME_SEEDS,
+  buildThemeTokens,
+  DENSITY_PRESETS,
+  type DensityOption,
+  type FontOption,
+} from '@dustnote/shared';
 import type { ThemeId, Mode, Preferences } from './store';
 
 /**
@@ -67,27 +73,41 @@ export function applyTheme(theme: ThemeId, mode: Mode): void {
 
 // ========== 排版（字体 / 行高密度）==========
 
+/**
+ * CSS 字体栈：档位与数值都在 `@dustnote/shared/typography`（四端唯一事实源）。
+ *
+ * 这里曾经还有 `lxgw`（霞鹜文楷）一档，但仓库里没有任何字体文件——写进
+ * CSS 变量也不会有人去加载它，选择后仍渲染系统字体。现在 Manrope 由
+ * `public/fonts` 自托管（见 index.css 的 @font-face），这一档是真的。
+ */
 const FONT_FAMILIES: Record<Preferences['font'], string> = {
   system: `system-ui, -apple-system, 'Noto Sans SC', 'Segoe UI', sans-serif`,
   manrope: `'Manrope', 'Noto Sans SC', system-ui, -apple-system, sans-serif`,
-  lxgw: `'LXGW WenKai', 'Noto Sans SC', system-ui, serif`,
 };
 
 /**
  * 密度同时改**字号 + 行高 + 间距**（改造前只改行高，切换几乎无感知，功能显得是假的）。
  * 见 docs/ui-optimization.md U-5。
+ *
+ * 数值从 shared 的 DENSITY_PRESETS 取，不再在这里重写一遍——三端各写一份时
+ * 小程序多出的档位就是这么来的。
  */
-const TYPOGRAPHY: Record<Preferences['density'], { lineHeight: string; density: string }> = {
-  comfortable: { lineHeight: '1.85', density: '1.08' },
-  standard: { lineHeight: '1.6', density: '1' },
-  compact: { lineHeight: '1.35', density: '0.9' },
-};
+const TYPOGRAPHY = Object.fromEntries(
+  (Object.keys(DENSITY_PRESETS) as DensityOption[]).map((key) => [
+    key,
+    {
+      lineHeight: String(DENSITY_PRESETS[key].lineHeight),
+      density: String(DENSITY_PRESETS[key].density),
+    },
+  ])
+) as Record<DensityOption, { lineHeight: string; density: string }>;
 
 /** 写入 CSS 变量，由 index.css / Tailwind 消费 */
 export function applyTypography(font: Preferences['font'], density: Preferences['density']): void {
   const root = document.documentElement;
   const t = TYPOGRAPHY[density] ?? TYPOGRAPHY.standard;
-  root.style.setProperty('--mn-font', FONT_FAMILIES[font]);
+  const family = FONT_FAMILIES[font as FontOption] ?? FONT_FAMILIES.system;
+  root.style.setProperty('--mn-font', family);
   root.style.setProperty('--mn-line-height', t.lineHeight);
   /* 一个旋钮同时驱动字号与间距：shared/tailwind-colors.mjs 里的 fontSize / spacing 吃它。
      以前这里写的是 --mn-text-base 与 --mn-space-scale，而类名从来不读它们——于是"密度"

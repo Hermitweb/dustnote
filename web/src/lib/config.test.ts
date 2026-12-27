@@ -21,7 +21,6 @@ describe('config', () => {
   it('CONFIG_DEFAULTS 出厂值', () => {
     expect(CONFIG_DEFAULTS.apiBase).toBe('/api/v1');
     expect(CONFIG_DEFAULTS.appName).toBe('DustNote');
-    expect(CONFIG_DEFAULTS.customized).toBe(false);
   });
 
   it('getConfig 未初始化时返回默认值', () => {
@@ -43,9 +42,22 @@ describe('config', () => {
     const cfg = saveConfig({ apiBase: 'https://api.example.com/v1', appName: '我的笔记' });
     expect(cfg.apiBase).toBe('https://api.example.com/v1');
     expect(cfg.appName).toBe('我的笔记');
-    expect(cfg.customized).toBe(true);
     const raw = localStorage.getItem('dustnote_app_config');
     expect(raw).toContain('https://api.example.com/v1');
+    // customized 是只写不读的历史字段，已删除：不再写回存储
+    expect(raw).not.toContain('customized');
+  });
+
+  it('loadConfig: 旧存档里的 customized 死字段被剥离', async () => {
+    localStorage.setItem(
+      'dustnote_app_config',
+      JSON.stringify({ apiBase: '/api/v1', appName: 'DustNote', customized: true })
+    );
+    global.fetch = vi.fn(
+      async () => new Response('not-found', { status: 404 })
+    ) as unknown as typeof fetch;
+    const cfg = await loadConfig();
+    expect('customized' in cfg).toBe(false);
   });
 
   it('resetConfigStorage 清除缓存', () => {

@@ -30,6 +30,8 @@ test.describe('密度三通道', () => {
       const writing =
         document.querySelector<HTMLElement>('.editor-textarea') ||
         document.querySelector<HTMLElement>('.prose');
+      // 正文阅读面：Markdown 的 .prose 是手写 CSS，不读 --mn-density 时设置对它无效
+      const prose = document.querySelector<HTMLElement>('.prose');
       // 找一个用了间距阶梯的元素；按类名模式找，标记挪位也不会让探针失效
       const padded = Array.from(document.querySelectorAll<HTMLElement>('*')).find((el) =>
         /\bp-[234]\b/.test(typeof el.className === 'string' ? el.className : '')
@@ -38,6 +40,7 @@ test.describe('密度三通道', () => {
         density: parseFloat(getComputedStyle(root).getPropertyValue('--mn-density')) || 1,
         titleFont: title ? px(getComputedStyle(title).fontSize) : null,
         writingLine: writing ? px(getComputedStyle(writing).lineHeight) : null,
+        proseFont: prose ? px(getComputedStyle(prose).fontSize) : null,
         paddedPx: padded ? px(getComputedStyle(padded).paddingTop) : null,
       };
     });
@@ -69,6 +72,7 @@ test.describe('密度三通道', () => {
     const channels: Array<[string, number | null, number | null, number | null]> = [
       ['字号', std.titleFont, soft.titleFont, tight.titleFont],
       ['行高', std.writingLine, soft.writingLine, tight.writingLine],
+      ['正文字号', std.proseFont, soft.proseFont, tight.proseFont],
       ['间距', std.paddedPx, soft.paddedPx, tight.paddedPx],
     ];
     for (const [name, a, b, c] of channels) {

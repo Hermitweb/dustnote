@@ -21,6 +21,7 @@ import { useColorScheme } from 'react-native';
 import { useMemo } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { THEME_SEEDS, resolvePalette, type ThemeDef } from '@dustnote/shared';
+import { useTypographyStore } from './state/typography';
 
 export type ThemeMode = 'light' | 'dark' | 'auto';
 export type ThemeId =
@@ -289,6 +290,10 @@ export function useColors(): ThemeColors {
   const themeId = useThemeStore((s) => s.themeId);
   const material = useThemeStore((s) => s.material);
   const systemScheme = useColorScheme();
+  // 密度档变化同样要重渲染：各屏样式表由 lib/typography 的 createSheet 按档
+  // 缩放（Proxy 在属性访问时读 store，模块级样式表也不会冻结）。这里订阅一次，
+  // 所有用到 useColors 的屏幕就都会跟着密度档刷新。
+  const density = useTypographyStore((s) => s.density);
   const isDark = mode === 'dark' || (mode === 'auto' && systemScheme === 'dark');
   return useMemo(() => {
     const m = isDark ? 'dark' : 'light';
@@ -311,7 +316,7 @@ export function useColors(): ThemeColors {
       mint900: palette.accentStrong,
       ...state,
     };
-  }, [isDark, themeId, material]);
+  }, [isDark, themeId, material, density]);
 }
 
 /** 当前材质档（GlassScreen 与设置页共用一个判断口径） */

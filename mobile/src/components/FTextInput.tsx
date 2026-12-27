@@ -6,7 +6,8 @@
  * 组件；外部 onFocus/onBlur 会被合并调用。
  */
 import React, { useState } from 'react';
-import { TextInput, TextInputProps } from 'react-native';
+import { TextInputProps } from 'react-native';
+import { TextInput } from './TextInput';
 
 type FTextInputProps = Omit<TextInputProps, 'placeholder' | 'onFocus' | 'onBlur'> & {
   placeholder?: TextInputProps['placeholder'];

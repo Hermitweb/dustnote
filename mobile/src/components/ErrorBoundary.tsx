@@ -19,9 +19,11 @@
  */
 
 import React, { Component, type ReactNode } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Alert, BackHandler } from 'react-native';
+import { View, TouchableOpacity, ScrollView, Alert, BackHandler } from 'react-native';
+import { Text } from './Text';
 import { StatePlate } from './StatePlate';
 import { useColors } from '../theme';
+import { useSpacing } from '../lib/typography';
 import i18n from '../lib/i18n';
 
 interface Props {
@@ -46,13 +48,14 @@ function CrashBtn({
   primary?: boolean;
 }) {
   const c = useColors();
+  const spacing = useSpacing();
   return (
     <TouchableOpacity
       onPress={onPress}
       style={{
         flex: 1,
-        paddingVertical: 14,
-        paddingHorizontal: 12,
+        paddingVertical: spacing(14),
+        paddingHorizontal: spacing(12),
         borderRadius: 8,
         alignItems: 'center',
         backgroundColor: primary ? c.accentStrong : 'transparent',
@@ -77,10 +80,11 @@ function CrashBtn({
 /** 次级文字按钮（展开详情 / 输出日志）：不抢主动作的视觉重量 */
 function CrashLink({ onPress, label }: { onPress: () => void; label: string }) {
   const c = useColors();
+  const spacing = useSpacing();
   return (
     <TouchableOpacity
       onPress={onPress}
-      style={{ flex: 1, padding: 10, borderRadius: 8, alignItems: 'center' }}
+      style={{ flex: 1, padding: spacing(10), borderRadius: 8, alignItems: 'center' }}
     >
       <Text style={{ color: c.muted, fontSize: 13, fontWeight: '500' }}>{label}</Text>
     </TouchableOpacity>
@@ -105,15 +109,18 @@ function CrashScreen({
   onCopyLog: () => void;
 }) {
   const c = useColors();
+  const spacing = useSpacing();
   return (
     <View
       style={{
         flex: 1,
         backgroundColor: c.bg,
-        paddingTop: 60, // 状态栏留白（ErrorBoundary 在 SafeAreaProvider 之外，不能用 SafeAreaView）
+        paddingTop: spacing(60), // 状态栏留白（ErrorBoundary 在 SafeAreaProvider 之外，不能用 SafeAreaView）
       }}
     >
-      <ScrollView contentContainerStyle={{ padding: 24, flexGrow: 1, justifyContent: 'center' }}>
+      <ScrollView
+        contentContainerStyle={{ padding: spacing(24), flexGrow: 1, justifyContent: 'center' }}
+      >
         <StatePlate
           size="card"
           illust="error"
@@ -146,10 +153,10 @@ function CrashScreen({
               /* 反色块：堆栈要"看起来像终端输出"才不会被当成正文略读。
                  用 fg 作底、bg 作字色，明暗两档都自动成立，不必再硬写 #111827。 */
               backgroundColor: c.fg,
-              padding: 12,
+              padding: spacing(12),
               borderRadius: 8,
-              marginHorizontal: 24,
-              marginTop: 16,
+              marginHorizontal: spacing(24),
+              marginTop: spacing(16),
               maxHeight: 280,
             }}
           >
@@ -168,7 +175,7 @@ function CrashScreen({
           </View>
         ) : null}
 
-        <View style={{ flexDirection: 'row', gap: 12, marginTop: 16 }}>
+        <View style={{ flexDirection: 'row', gap: spacing(12), marginTop: spacing(16) }}>
           <CrashLink
             onPress={onToggleDetails}
             label={i18n.t(

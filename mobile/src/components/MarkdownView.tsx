@@ -13,7 +13,9 @@
  */
 
 import React from 'react';
-import { View, Text, Image, Linking, StyleSheet } from 'react-native';
+import { View, Image, Linking } from 'react-native';
+import { createSheet } from '../lib/typography';
+import { Text } from './Text';
 import { useTranslation } from 'react-i18next';
 import type { ThemeColors } from '../theme';
 
@@ -269,7 +271,7 @@ export function MarkdownView({
 }
 
 function makeStyles(c: ThemeColors) {
-  return StyleSheet.create({
+  return createSheet({
     container: { paddingHorizontal: 16, paddingVertical: 12 },
     title: { fontSize: 24, fontWeight: '700', color: c.fg, marginBottom: 12 },
     heading: { fontWeight: '700', color: c.fg, marginTop: 12, marginBottom: 6 },

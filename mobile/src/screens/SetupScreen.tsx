@@ -3,16 +3,10 @@
  */
 
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  ScrollView,
-  Image,
-} from 'react-native';
+import { View, TouchableOpacity, Alert, ScrollView, Image } from 'react-native';
+import { createSheet } from '../lib/typography';
+import { Text } from '../components/Text';
+import { TextInput } from '../components/TextInput';
 import Clipboard from '@react-native-clipboard/clipboard';
 import logoImage from '../assets/logo.png';
 import { useTranslation } from 'react-i18next';
@@ -20,11 +14,12 @@ import { errorText } from '../lib/error-text';
 import { passwordLevel, PASSWORD_LEVEL_LABEL_KEYS } from '../lib/password-strength';
 import { MIN_PASSWORD_LENGTH } from '@dustnote/shared';
 import { useAuthStore } from '../state/auth';
-import { theme, useColors } from '../theme';
+import { useColors } from '../theme';
 import { Icon } from '../components/Icon';
 
 export function SetupScreen() {
   const colors = useColors();
+  const styles = makeStyles(colors);
   const { t } = useTranslation();
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -121,7 +116,7 @@ export function SetupScreen() {
             key={i}
             style={[
               styles.strengthCell,
-              { backgroundColor: i < strength.level ? theme.mint600 : theme.borderLight },
+              { backgroundColor: i < strength.level ? colors.mint600 : colors.border },
             ]}
           />
         ))}
@@ -141,44 +136,51 @@ export function SetupScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flexGrow: 1, padding: 24, justifyContent: 'center', backgroundColor: 'transparent' },
-  logo: { width: 64, height: 64, alignSelf: 'center', marginBottom: 16 },
-  title: {
-    fontSize: 24,
-    fontWeight: '700',
-    textAlign: 'center',
-    color: theme.fgLight,
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: theme.mutedLight,
-    textAlign: 'center',
-    marginBottom: 24,
-    lineHeight: 20,
-  },
-  input: {
-    backgroundColor: theme.cardLight,
-    borderColor: theme.borderLight,
-    borderWidth: 1,
-    borderRadius: 8,
-    padding: 14,
-    fontSize: 16,
-    marginBottom: 12,
-    color: theme.fgLight,
-  },
-  strengthBar: { flexDirection: 'row', alignItems: 'center', marginBottom: 24 },
-  strengthCell: { width: 36, height: 4, borderRadius: 2, marginRight: 4 },
-  strengthText: { fontSize: 12, color: theme.mutedLight, marginLeft: 8 },
-  button: { backgroundColor: theme.mint600, borderRadius: 8, padding: 16, alignItems: 'center' },
-  buttonText: { color: theme.onAccent, fontSize: 16, fontWeight: '600' },
-  codeBox: {
-    backgroundColor: theme.mint50,
-    borderRadius: 8,
-    padding: 24,
-    marginVertical: 24,
-    alignItems: 'center',
-  },
-  codeText: { fontSize: 32, fontWeight: '700', color: theme.mint700, letterSpacing: 8 },
-});
+function makeStyles(c: ReturnType<typeof useColors>) {
+  return createSheet({
+    container: {
+      flexGrow: 1,
+      padding: 24,
+      justifyContent: 'center',
+      backgroundColor: 'transparent',
+    },
+    logo: { width: 64, height: 64, alignSelf: 'center', marginBottom: 16 },
+    title: {
+      fontSize: 24,
+      fontWeight: '700',
+      textAlign: 'center',
+      color: c.fg,
+      marginBottom: 8,
+    },
+    subtitle: {
+      fontSize: 14,
+      color: c.muted,
+      textAlign: 'center',
+      marginBottom: 24,
+      lineHeight: 20,
+    },
+    input: {
+      backgroundColor: c.card,
+      borderColor: c.border,
+      borderWidth: 1,
+      borderRadius: 8,
+      padding: 14,
+      fontSize: 16,
+      marginBottom: 12,
+      color: c.fg,
+    },
+    strengthBar: { flexDirection: 'row', alignItems: 'center', marginBottom: 24 },
+    strengthCell: { width: 36, height: 4, borderRadius: 2, marginRight: 4 },
+    strengthText: { fontSize: 12, color: c.muted, marginLeft: 8 },
+    button: { backgroundColor: c.mint600, borderRadius: 8, padding: 16, alignItems: 'center' },
+    buttonText: { color: c.onAccent, fontSize: 16, fontWeight: '600' },
+    codeBox: {
+      backgroundColor: c.mint50,
+      borderRadius: 8,
+      padding: 24,
+      marginVertical: 24,
+      alignItems: 'center',
+    },
+    codeText: { fontSize: 32, fontWeight: '700', color: c.mint700, letterSpacing: 8 },
+  });
+}

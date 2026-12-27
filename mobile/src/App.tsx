@@ -16,7 +16,8 @@
  */
 
 import React, { useEffect, useRef } from 'react';
-import { StatusBar, View, Text, ActivityIndicator, AppState, Pressable } from 'react-native';
+import { StatusBar, View, ActivityIndicator, AppState, Pressable } from 'react-native';
+import { Text } from './components/Text';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -49,6 +50,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { IdleAutoLock } from './components/IdleAutoLock';
 import { ConflictDialog } from './components/ConflictDialog';
 import { useIsDark, useColors } from './theme';
+import { useSpacing } from './lib/typography';
 import { installGlobalErrorHandler, flushDiagnostics } from './lib/diagnostics';
 
 // ── 加密引擎接入（v2.5.21 起多次迭代）──────────────────────────────
@@ -167,6 +169,7 @@ export default function App() {
 function AppInner() {
   const isDark = useIsDark();
   const colors = useColors();
+  const spacing = useSpacing();
   const { t } = useTranslation();
   const authState = useAuthStore((s) => s.authState);
   const initFailed = useAuthStore((s) => s.initFailed);
@@ -335,7 +338,7 @@ function AppInner() {
               backgroundColor: bgColor,
               justifyContent: 'center',
               alignItems: 'center',
-              paddingHorizontal: 32,
+              paddingHorizontal: spacing(32),
             }}
           >
             <Text style={{ color: fgColor, fontSize: 18, fontWeight: '700', textAlign: 'center' }}>
@@ -362,9 +365,9 @@ function AppInner() {
               // （web 侧同一类问题在 §3.4 里被记为「hover 196 处 / active 4 处」）
               style={({ pressed }) => [
                 {
-                  marginTop: 24,
-                  paddingHorizontal: 32,
-                  paddingVertical: 12,
+                  marginTop: spacing(24),
+                  paddingHorizontal: spacing(32),
+                  paddingVertical: spacing(12),
                   borderRadius: 10,
                   backgroundColor: colors.accent,
                 },

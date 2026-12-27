@@ -13,7 +13,8 @@
  * - minutes = 0（从不）不启计时；未解锁不启计时。
  */
 import { useEffect, useRef, type ReactNode } from 'react';
-import { AppState, View, StyleSheet } from 'react-native';
+import { AppState, View } from 'react-native';
+import { createSheet } from '../lib/typography';
 import { useAuthStore } from '../state/auth';
 import { useAutoLockStore } from '../state/auto-lock';
 
@@ -65,6 +66,6 @@ export function IdleAutoLock({ children }: { children: ReactNode }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createSheet({
   root: { flex: 1 },
 });

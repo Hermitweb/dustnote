@@ -14,6 +14,7 @@
  */
 import React from 'react';
 import { StyleSheet, View, type ViewProps } from 'react-native';
+import { createSheet } from '../lib/typography';
 import { useIsDark, useColors, useMaterial, LIQUID_GLASS_GRADIENT } from '../theme';
 
 type GlassScreenProps = ViewProps & { children: React.ReactNode };
@@ -51,7 +52,7 @@ export function GlassScreen({ children, style, ...rest }: GlassScreenProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createSheet({
   root: { flex: 1 },
   content: { flex: 1 },
 });

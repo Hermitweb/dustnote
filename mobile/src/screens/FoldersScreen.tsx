@@ -19,15 +19,15 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   View,
-  Text,
   FlatList,
   TouchableOpacity,
-  StyleSheet,
   RefreshControl,
   Alert,
   Modal,
   ScrollView,
 } from 'react-native';
+import { createSheet, useSpacing } from '../lib/typography';
+import { Text } from '../components/Text';
 import { FTextInput } from '../components/FTextInput';
 import { useTranslation } from 'react-i18next';
 import { useModeStore } from '../lib/mode-store';
@@ -55,6 +55,7 @@ const BRANCH_ICON: Record<string, IconName> = { work: 'briefcase', personal: 'ar
 export function FoldersScreen() {
   const { t } = useTranslation();
   const colors = useColors();
+  const spacing = useSpacing();
   const mode = useModeStore((s) => s.mode);
   const modeInitialized = useModeStore((s) => s.initialized);
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -312,7 +313,7 @@ export function FoldersScreen() {
           const hasChildren = folders.some((f) => f.parentId === item.id);
           const isExpanded = expanded.has(item.id);
           return (
-            <View style={[styles.row, { paddingLeft: ((item.depth ?? 1) - 1) * 20 }]}>
+            <View style={[styles.row, { paddingLeft: spacing(((item.depth ?? 1) - 1) * 20) }]}>
               {/* 点击行：有子文件夹则展开/折叠 */}
               <TouchableOpacity
                 style={styles.rowMain}
@@ -376,7 +377,7 @@ export function FoldersScreen() {
             </View>
           );
         }}
-        contentContainerStyle={{ paddingBottom: 20 }}
+        contentContainerStyle={{ paddingBottom: spacing(20) }}
       />
 
       {/* 重命名 Modal */}
@@ -533,7 +534,7 @@ function Chip({
 }
 
 function makeStyles(c: ReturnType<typeof useColors>) {
-  return StyleSheet.create({
+  return createSheet({
     container: { flex: 1, backgroundColor: 'transparent' },
     createBar: {
       flexDirection: 'row',

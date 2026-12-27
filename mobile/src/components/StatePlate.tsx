@@ -9,13 +9,15 @@
  * useColors()（主题引擎算出来的对比度安全的值），不能像 ErrorBoundary 那样硬写
  * '#16A34A'——那正是深色档下白字只有 1.75:1 的成因。
  */
-import { ActivityIndicator, Animated, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, View } from 'react-native';
+import { Text } from './Text';
 import type { ReactNode } from 'react';
 import { ILL_SIZES, type IconName, type IllName, type IllSize } from '@dustnote/shared';
 import { Icon } from './Icon';
 import { Illustration } from './Illustration';
 import { useColors } from '../theme';
 import { useFadeIn } from '../lib/motion';
+import { useSpacing } from '../lib/typography';
 
 export type StateTone = 'info' | 'guide' | 'danger';
 export type StatePlateSize = 'plate' | 'card';
@@ -54,6 +56,7 @@ export function StatePlate({
 }: StatePlateProps) {
   const c = useColors();
   const t = TILE[size];
+  const spacing = useSpacing();
   const toneColor = tone === 'danger' ? c.danger : tone === 'guide' ? c.accentText : c.muted;
   // 淡入走原生驱动（opacity 支持），空态↔错误态切换时重放一次
   const opacity = useFadeIn(tone);
@@ -69,8 +72,8 @@ export function StatePlate({
           opacity,
           alignItems: 'center',
           justifyContent: 'center',
-          paddingVertical: size === 'plate' ? 48 : 32,
-          paddingHorizontal: 24,
+          paddingVertical: spacing(size === 'plate' ? 48 : 32),
+          paddingHorizontal: spacing(24),
         },
       ]}
     >
@@ -100,7 +103,7 @@ export function StatePlate({
       </View>
       <Text
         style={{
-          marginTop: 12,
+          marginTop: spacing(12),
           fontSize: t.title,
           fontWeight: '500',
           color: c.fg,
@@ -112,7 +115,7 @@ export function StatePlate({
       {hint ? (
         <Text
           style={{
-            marginTop: 6,
+            marginTop: spacing(6),
             fontSize: 12,
             lineHeight: 18,
             color: c.muted,
@@ -125,9 +128,9 @@ export function StatePlate({
       {detail ? (
         <View
           style={{
-            marginTop: 12,
+            marginTop: spacing(12),
             alignSelf: 'stretch',
-            padding: 10,
+            padding: spacing(10),
             borderRadius: 8,
             /* 详情槽要比所在容器更亮/更暗一档才读得出是一块。
                以前写 c.bg：崩溃屏本身就是 c.bg，整块隐形。 */
@@ -138,7 +141,14 @@ export function StatePlate({
         </View>
       ) : null}
       {actions ? (
-        <View style={{ marginTop: 12, flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+        <View
+          style={{
+            marginTop: spacing(12),
+            flexDirection: 'row',
+            gap: spacing(8),
+            flexWrap: 'wrap',
+          }}
+        >
           {actions}
         </View>
       ) : null}

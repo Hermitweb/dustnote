@@ -7,6 +7,7 @@
  * 设置页的开关就成了摆设。所以这里打的是**真函数** rootClassOf（不是测试里的复刻）。
  */
 import { describe, it, expect, beforeEach } from 'vitest';
+import { DENSITY_OPTIONS, FONT_OPTIONS } from '@dustnote/shared';
 import {
   useThemeStore,
   currentEffectiveTheme,
@@ -103,8 +104,8 @@ describe('rootClassOf：排版偏好（字体 / 密度）', () => {
     expect(has(withTypo, 'page-solid')).toBe(true);
   });
 
-  it('三种字体与三种密度都能落到根类上', () => {
-    for (const font of ['system', 'manrope', 'lxgw'] as const) {
+  it('每种字体与每种密度都能落到根类上', () => {
+    for (const font of FONT_OPTIONS) {
       const c = rootClassOf({
         theme: 'auto',
         systemDark: false,
@@ -115,7 +116,7 @@ describe('rootClassOf：排版偏好（字体 / 密度）', () => {
       });
       expect(has(c, `font-${font}`)).toBe(true);
     }
-    for (const density of ['comfortable', 'standard', 'compact'] as const) {
+    for (const density of DENSITY_OPTIONS) {
       const c = rootClassOf({
         theme: 'auto',
         systemDark: false,

@@ -13,7 +13,6 @@
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import {
   View,
-  Text,
   FlatList,
   TouchableOpacity,
   StyleSheet,
@@ -23,6 +22,8 @@ import {
   Modal,
   Share,
 } from 'react-native';
+import { createSheet } from '../lib/typography';
+import { Text } from '../components/Text';
 import { FTextInput } from '../components/FTextInput';
 import { IconOrText } from '../components/Icon';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -873,7 +874,7 @@ export function NotesListScreen() {
 
 // 根据当前颜色和响应式布局生成样式；仅在 isDark / 屏幕尺寸变化时重新创建
 function makeStyles(c: ReturnType<typeof useColors>, l: ReturnType<typeof useResponsiveLayout>) {
-  return StyleSheet.create({
+  return createSheet({
     container: { flex: 1, backgroundColor: 'transparent' },
     searchBar: {
       flexDirection: 'row',

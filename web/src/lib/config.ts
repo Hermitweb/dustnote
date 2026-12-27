@@ -13,8 +13,6 @@ export interface AppConfig {
   appName: string;
   /** 小程序 AppID */
   miniprogramAppId: string;
-  /** 是否启用了自定义配置 */
-  customized: boolean;
 }
 
 const STORAGE_KEY = 'dustnote_app_config';
@@ -25,7 +23,6 @@ export const CONFIG_DEFAULTS: AppConfig = {
   apiBase: '/api/v1',
   appName: 'DustNote',
   miniprogramAppId: '',
-  customized: false,
 };
 
 /** 清除 localStorage 配置覆盖（恢复出厂）。loadConfig 需重新拉取才会生效。 */
@@ -56,7 +53,6 @@ export async function loadConfig(): Promise<AppConfig> {
     /* 无 config.json，用默认 */
   }
 
-  // 2. localStorage 覆盖
   let local: Partial<AppConfig> = {};
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -64,8 +60,11 @@ export async function loadConfig(): Promise<AppConfig> {
   } catch {
     /* ignore */
   }
+  // customized 是只写不读的历史字段，一并剥掉：留着会让每个读到旧存档的人
+  // 继续往下传递一个没人消费的键。
+  const { customized: _legacy, ...localRest } = local as Record<string, unknown>;
 
-  cached = { ...CONFIG_DEFAULTS, ...remote, ...local };
+  cached = { ...CONFIG_DEFAULTS, ...remote, ...(localRest as Partial<AppConfig>) };
   return cached;
 }
 
@@ -76,7 +75,7 @@ export function getConfig(): AppConfig {
 
 /** 更新并持久化配置 */
 export function saveConfig(patch: Partial<AppConfig>): AppConfig {
-  cached = { ...(cached ?? CONFIG_DEFAULTS), ...patch, customized: true };
+  cached = { ...(cached ?? CONFIG_DEFAULTS), ...patch };
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(cached));
   } catch {

@@ -76,8 +76,23 @@ export const Platform = {
   },
 };
 
+/**
+ * StyleSheet 在真库里是恒等函数（RN 0.74 的 create 只做一个 DEV 冻结），
+ * 这里保持同样语义——lib/typography 的 createSheet 直接依赖它。
+ */
+export const StyleSheet = {
+  create: <T extends Record<string, unknown>>(obj: T): T => obj,
+  absoluteFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
+  hairlineWidth: 0.5,
+  flatten: (style: unknown) => style,
+};
+
 /** 原生模块表：用例按需注入（如 NativeModules.DustNoteHotUpdate），默认什么都不装 */
 export const NativeModules: Record<string, unknown> = {};
+
+/** 组件桩：只用于断言包装层有没有注入 fontFamily */
+export const Text = (_props: unknown) => null;
+export const TextInput = (_props: unknown) => null;
 
 export default {
   Alert,
@@ -86,4 +101,7 @@ export default {
   Easing,
   NativeModules,
   Platform,
+  StyleSheet,
+  Text,
+  TextInput,
 };

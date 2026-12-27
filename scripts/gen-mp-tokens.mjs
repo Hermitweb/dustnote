@@ -15,7 +15,13 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { THEME_SEEDS, deriveTokens, toHex, MOTION_CSS_VARS } from '../shared/dist/index.js';
+import {
+  THEME_SEEDS,
+  deriveTokens,
+  toHex,
+  MOTION_CSS_VARS,
+  DENSITY_PRESETS,
+} from '../shared/dist/index.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'miniprogram/src/styles/theme-tokens.scss');
@@ -91,6 +97,19 @@ const motionBlock = () =>
     .map(([k, v]) => `  ${k.replace('--mn-', '--')}: ${v};`)
     .join('\n');
 
+/**
+ * 排版密度三档：值来自 shared/src/typography.ts（四端唯一事实源）。
+ * app.scss 的 `.density-*` 类只读这里发出的变量——此前那六个数字是手抄的，
+ * 与 web 的 TYPOGRAPHY 各自漂移时没有任何门禁会红。
+ */
+const typographyBlock = () =>
+  Object.entries(DENSITY_PRESETS)
+    .flatMap(([key, preset]) => [
+      `  --mn-density-${key}: ${preset.density};`,
+      `  --mn-line-height-${key}: ${preset.lineHeight};`,
+    ])
+    .join('\n');
+
 function block(mode) {
   const d = deriveTokens(THEME_SEEDS[THEME_ID][mode], mode);
   const lines = Object.entries(VAR_MAP).map(([name, key]) => `  ${name}: ${toHex(d[key])};`);
@@ -100,12 +119,14 @@ function block(mode) {
 const out = `/* 生成文件，请勿手改 —— 由 scripts/gen-mp-tokens.mjs 从 @dustnote/shared 的主题种子派生。
  * 想改颜色改 shared/src/theme-seeds.ts；想改变量名改 scripts/gen-mp-tokens.mjs 的 VAR_MAP。
  * 主题：${THEME_ID}（小程序固定一套，不做 7 主题切换：weapp 包体与审核成本不值）
- * 动效令牌同样来自 shared/src/motion.ts —— 想改时长改那里，别改本文件。 */
+ * 动效令牌同样来自 shared/src/motion.ts —— 想改时长改那里，别改本文件。
+ * 排版密度来自 shared/src/typography.ts 的 DENSITY_PRESETS。 */
 
 /* 浅色默认值（page 元素选择器，优先级最低）+ 动效令牌（与 shared/src/motion.ts 同源） */
 page {
 ${block('light')}
 ${motionBlock()}
+${typographyBlock()}
 }
 
 /* 系统深色：仅在没有手动主题类时生效 */

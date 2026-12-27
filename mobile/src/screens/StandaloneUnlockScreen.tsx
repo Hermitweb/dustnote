@@ -15,7 +15,9 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Alert, Image } from 'react-native';
+import { View, TouchableOpacity, Alert, Image } from 'react-native';
+import { createSheet } from '../lib/typography';
+import { Text } from '../components/Text';
 import { FTextInput } from '../components/FTextInput';
 import logoImage from '../assets/logo.png';
 import { useTranslation } from 'react-i18next';
@@ -179,7 +181,7 @@ export function StandaloneUnlockScreen() {
 }
 
 function makeStyles(c: ReturnType<typeof useColors>) {
-  return StyleSheet.create({
+  return createSheet({
     container: { flex: 1, padding: 24, justifyContent: 'center' },
     logo: { width: 64, height: 64, alignSelf: 'center', marginBottom: 16 },
     title: {

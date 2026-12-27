@@ -22,6 +22,12 @@ const PrefsSchema = z.object({
     ])
     .optional(),
   mode: z.enum(['light', 'dark', 'auto']).optional(),
+  /**
+   * `lxgw`（霞鹜文楷）是**已下线的历史值**：客户端曾经能选它，但仓库里没有对应
+   * 字体文件，选了也不会生效，四端已一并移除。这里保留它是为了不让存量的
+   * `font = 'lxgw'` 行在客户端回写时被 400 掉——存储层对历史值宽容，
+   * 展示层（客户端）会按 normalizeFont 回落到 system。
+   */
   font: z.enum(['system', 'manrope', 'lxgw']).optional(),
   density: z.enum(['comfortable', 'standard', 'compact']).optional(),
   autoLock: z.number().int().min(0).max(1440).optional(),

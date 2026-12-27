@@ -8,7 +8,9 @@
  */
 
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Alert, Image } from 'react-native';
+import { View, TouchableOpacity, Alert, Image } from 'react-native';
+import { createSheet } from '../lib/typography';
+import { Text } from '../components/Text';
 import { FTextInput } from '../components/FTextInput';
 import logoImage from '../assets/logo.png';
 import { useTranslation } from 'react-i18next';
@@ -192,7 +194,7 @@ export function UnlockScreen() {
 
 // 根据当前颜色生成样式；仅在 isDark 变化时重新创建
 function makeStyles(c: ReturnType<typeof useColors>) {
-  return StyleSheet.create({
+  return createSheet({
     container: { flex: 1, padding: 24, justifyContent: 'center' },
     card: {
       borderRadius: 20,

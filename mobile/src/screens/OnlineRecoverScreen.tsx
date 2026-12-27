@@ -9,7 +9,9 @@
  */
 
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Alert, ScrollView } from 'react-native';
+import { View, TouchableOpacity, Alert, ScrollView } from 'react-native';
+import { createSheet } from '../lib/typography';
+import { Text } from '../components/Text';
 import { FTextInput } from '../components/FTextInput';
 import { isValidRecoveryCode, MIN_PASSWORD_LENGTH } from '@dustnote/shared';
 import { useTranslation } from 'react-i18next';
@@ -112,7 +114,7 @@ export function OnlineRecoverScreen() {
 }
 
 function makeStyles(c: ReturnType<typeof useColors>) {
-  return StyleSheet.create({
+  return createSheet({
     container: {
       flexGrow: 1,
       padding: 24,

@@ -13,7 +13,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
-  Text,
   TouchableOpacity,
   StyleSheet,
   Alert,
@@ -25,6 +24,8 @@ import {
   ActivityIndicator,
   FlatList,
 } from 'react-native';
+import { createSheet, useSpacing } from '../lib/typography';
+import { Text } from '../components/Text';
 import { FTextInput } from '../components/FTextInput';
 import { useRoute, useNavigation, RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -72,6 +73,7 @@ export function NoteEditScreen() {
   const route = useRoute<RouteProp<RootStackParamList, 'NoteEdit'>>();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const colors = useColors();
+  const spacing = useSpacing();
   const { t } = useTranslation();
   const masterKey = useAuthStore((s) => s.masterKey);
   const mode = useModeStore((s) => s.mode);
@@ -898,7 +900,10 @@ export function NoteEditScreen() {
           activeOpacity={1}
           onPress={() => setShowMoreMenu(false)}
         >
-          <TouchableOpacity activeOpacity={1} style={[styles.menuSheet, { paddingVertical: 8 }]}>
+          <TouchableOpacity
+            activeOpacity={1}
+            style={[styles.menuSheet, { paddingVertical: spacing(8) }]}
+          >
             {!decryptFailed && (
               <TouchableOpacity
                 style={styles.menuItem}
@@ -1082,7 +1087,7 @@ export function NoteEditScreen() {
 
 // 根据当前颜色生成样式；仅在 isDark 变化时重新创建
 function makeStyles(c: ReturnType<typeof useColors>) {
-  return StyleSheet.create({
+  return createSheet({
     container: { flex: 1, backgroundColor: 'transparent' },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     toolbar: {
