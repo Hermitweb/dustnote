@@ -15,10 +15,13 @@ const tmpDir = mkdtempSync(join(tmpdir(), 'db-test-'));
 const tmpDb = join(tmpDir, 'test.sqlite');
 const tmpBackup = join(tmpDir, 'backups');
 
-vi.mock('../env.js', () => ({
+// 注意路径：db.ts 从 './env.js' / './logger.js' 导入（server/src 下），
+// 之前这里写成 '../env.js' 一直没命中，测试实际跑的是真实配置——
+// 备份落进了 server/backups，用例只是碰巧没断言到而已。
+vi.mock('./env.js', () => ({
   config: { dbPath: '', backupDir: '' }, // 每个 test 覆盖
 }));
-vi.mock('../logger.js', () => ({
+vi.mock('./logger.js', () => ({
   logger: {
     info: () => undefined,
     warn: () => undefined,
@@ -28,11 +31,16 @@ vi.mock('../logger.js', () => ({
 }));
 
 // 每个 test 重新加载 db.ts 模块，让 dbInstance 重置 + config 注入最新值
-async function loadDb() {
+async function loadDb(overrides: { dbPath?: string; backupDir?: string } = {}) {
   vi.resetModules();
-  // mock 内层路径需要走完整模块解析
-  vi.doMock('../env.js', () => ({ config: { dbPath: tmpDb, backupDir: tmpBackup } }));
-  vi.doMock('../logger.js', () => ({
+  // 路径必须与 db.ts 的 import 一致（'./env.js'），否则 mock 不生效
+  vi.doMock('./env.js', () => ({
+    config: {
+      dbPath: overrides.dbPath ?? tmpDb,
+      backupDir: overrides.backupDir ?? tmpBackup,
+    },
+  }));
+  vi.doMock('./logger.js', () => ({
     logger: {
       info: () => undefined,
       warn: () => undefined,
@@ -212,6 +220,11 @@ describe('runMigrations', () => {
 });
 
 describe('破坏性迁移备份门槛', () => {
+  // 各用例互相独立：上一个用例留下的今日备份会让「无今日备份」用例走不到备份分支
+  beforeEach(() => {
+    rmSync(tmpBackup, { recursive: true, force: true });
+  });
+
   it('空库（无 users 行）→ 跳过备份，直接迁移', async () => {
     const { runMigrations } = await loadDb();
     const db = new Database(':memory:');
@@ -258,6 +271,50 @@ describe('破坏性迁移备份门槛', () => {
     const today = new Date().toISOString().slice(0, 10);
     const files = readdirSync(tmpBackup).filter((f) => f.startsWith(`db-${today}`));
     expect(files.length).toBeGreaterThanOrEqual(1);
+    db.close();
+  });
+
+  it('BACKUP_DIR 写不进 → 退到数据目录旁边补备份，迁移照常执行', async () => {
+    rmSync(tmpBackup, { recursive: true, force: true });
+    // 用一个普通文件冒充备份目录：existsSync 为真、readdirSync 抛 ENOTDIR，跨平台可复现
+    const blocked = join(tmpDir, 'blocked-backup');
+    writeFileSync(blocked, 'not a directory');
+    const { runMigrations } = await loadDb({ backupDir: blocked });
+    const db = new Database(':memory:');
+    db.exec('CREATE TABLE users (id TEXT PRIMARY KEY)');
+    db.prepare('INSERT INTO users (id) VALUES (?)').run('u1');
+    let destructiveRan = false;
+    const migrations = [
+      { id: 1, name: 'a', up: () => db.exec('CREATE TABLE x (id INT)') },
+      { id: 2, name: 'b', destructive: true, up: () => void (destructiveRan = true) },
+    ];
+    await runMigrations(db, migrations);
+    expect(destructiveRan).toBe(true);
+    // 快照落在数据目录旁边（dirname(tmpDb)/backups = tmpBackup）
+    const today = new Date().toISOString().slice(0, 10);
+    const files = readdirSync(tmpBackup).filter((f) => f.startsWith(`db-${today}`));
+    expect(files.length).toBeGreaterThanOrEqual(1);
+    db.close();
+  });
+
+  it('BACKUP_DIR 与数据目录都写不进 → 中止启动并给出可照着做的报错', async () => {
+    // 两个目录位置都用普通文件占住
+    const blocked = join(tmpDir, 'blocked-backup-2');
+    writeFileSync(blocked, 'not a directory');
+    writeFileSync(tmpBackup, 'not a directory');
+    const { runMigrations } = await loadDb({ backupDir: blocked });
+    const db = new Database(':memory:');
+    db.exec('CREATE TABLE users (id TEXT PRIMARY KEY)');
+    db.prepare('INSERT INTO users (id) VALUES (?)').run('u1');
+    const migrations = [
+      { id: 1, name: 'a', up: () => db.exec('CREATE TABLE x (id INT)') },
+      { id: 2, name: 'b', destructive: true, up: () => void 0 },
+    ];
+    const err = await runMigrations(db, migrations).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toMatch(/破坏性迁移前的备份失败/);
+    expect((err as Error).message).toMatch(/chown -R dustnote:dustnote/);
+    rmSync(blocked, { force: true });
     db.close();
   });
 });

@@ -28,6 +28,11 @@ let dbInstance: DatabaseType | null = null;
  * 启动最前面执行——误判数据形态的破坏性迁移上线时没有当日快照可回退。
  * 门槛：backups 目录里没有今天的备份文件时,先用 SQLite Online Backup API
  * 现场备一份（不锁库;必须 await 完成）。
+ *
+ * 备份目录写不进时（典型：容器以非 root 运行，而 BACKUP_DIR 是 root 属主的命名卷）
+ * 退到数据目录旁边再备一份：为了一份「能回退这次破坏性步骤」的快照而让整个服务
+ * 起不来是坏失败模式（2.5.55 升级实锤：迁移 22 的备份门槛把服务卡在重启循环）。
+ * 每日自动备份不走这条退路，它照实报错——权限问题仍然要修，不能静默。
  */
 async function ensureBackupBeforeDestructiveMigration(
   db: DatabaseType,
@@ -50,17 +55,41 @@ async function ensureBackupBeforeDestructiveMigration(
   }
 
   const backupDir = config.backupDir ?? join(process.cwd(), 'backups');
-  if (!existsSync(backupDir)) mkdirSync(backupDir, { recursive: true });
+  const fallbackDir = join(dirname(resolve(config.dbPath)), 'backups');
   const todayPrefix = `db-${new Date().toISOString().slice(0, 10)}`;
-  const hasTodayBackup = readdirSync(backupDir).some((f) => f.startsWith(todayPrefix));
-  if (hasTodayBackup) return;
+  const dirs = backupDir === fallbackDir ? [backupDir] : [backupDir, fallbackDir];
+  const errors: string[] = [];
 
-  const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-  const backupPath = join(backupDir, `db-${ts}.sqlite`);
-  await db.backup(backupPath);
-  logger.warn(
-    { migrationId: m.id, migrationName: m.name, backupPath },
-    '破坏性迁移执行前无当日备份,已现场补备份'
+  for (const dir of dirs) {
+    try {
+      if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+      // 今天已有备份（不论落在哪个目录）：已有可回退的快照，不再补
+      if (readdirSync(dir).some((f) => f.startsWith(todayPrefix))) return;
+      const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+      const backupPath = join(dir, `db-${ts}.sqlite`);
+      await db.backup(backupPath);
+      if (dir === backupDir) {
+        logger.warn(
+          { migrationId: m.id, migrationName: m.name, backupPath },
+          '破坏性迁移执行前无当日备份,已现场补备份'
+        );
+      } else {
+        logger.warn(
+          { migrationId: m.id, migrationName: m.name, backupPath, backupDir },
+          'BACKUP_DIR 不可写：破坏性迁移前的备份已改写到数据目录。请修复 BACKUP_DIR 的属主与权限' +
+            '（每日自动备份同样受影响）'
+        );
+      }
+      return;
+    } catch (err) {
+      errors.push(`${dir}（${err instanceof Error ? err.message : String(err)}）`);
+    }
+  }
+
+  throw new Error(
+    `破坏性迁移前的备份失败，已中止启动：${errors.join('；')}。请确认 BACKUP_DIR 对容器运行用户可写` +
+      '（命名卷属主是 root 时：docker run --rm --user 0 -v <卷名>:/backups <镜像> ' +
+      `-c "chown -R dustnote:dustnote /backups"）`
   );
 }
 

@@ -65,8 +65,12 @@ COPY --from=builder /app/web/dist /app/web-dist
 # §3.9/§15 + 审计 SEC-008：容器内不保留任何 root 进程——
 # supervisor/nginx/node 全部以 dustnote 运行，nginx 监听 8080（非特权端口，
 # 无需 CAP_NET_BIND_SERVICE；容器外映射见 docker-compose.yml = ${PORT}:8080）。
+# 备份目录必须在镜像里就建好并属主正确：compose 用命名卷挂 /app/server/backups，
+# Docker 初始化空卷时继承镜像里该目录的属主——镜像里没有这个目录时挂载点会建成
+# root:root，非 root 的 dustnote 写不进去，每日备份与破坏性迁移前备份都会失败
+# （2.5.55 升级实锤：迁移 22 的备份门槛把服务卡在重启循环）。
 RUN adduser -D -h /app dustnote \
-  && mkdir -p /app/server/data /run/nginx \
+  && mkdir -p /app/server/data /app/server/backups /run/nginx \
   && chown -R dustnote:dustnote /app/server /run/nginx /var/lib/nginx /var/log/nginx \
   && chmod 700 /app/server/data
 

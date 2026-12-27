@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+### 修复
+
+- **容器内备份目录权限**：镜像从未创建 `/app/server/backups`，命名卷被 Docker 建成 root
+  属主，非 root 的 `dustnote` 写不进去。2.5.55 新增的破坏性迁移（id 22）的备份门槛因此
+  把服务卡在重启循环（`SqliteError: unable to open database file`），每日自动备份此前
+  也一直失败。镜像改为自带该目录；门槛在 `BACKUP_DIR` 不可写时退到数据目录旁边补备份
+  （不再拖垮启动），两处都写不进时给出可照着做的报错。已有卷需一次性 `chown`
+  （见 `deploy/README.md` 的 1Panel 排障表）。
+- **`db.test.ts` 的 mock 路径**：`vi.mock('../env.js')` 写错一级目录（`db.ts` 导入的是
+  `./env.js`），mock 从未生效，用例实际写进了真实 `server/backups`；已改为 `./env.js`
+  并补两条备份降级路径的用例。
+
 ## [2.5.55] - 2026-12-27
 
 ### 新增
