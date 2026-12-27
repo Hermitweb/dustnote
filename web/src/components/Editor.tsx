@@ -447,7 +447,8 @@ export function Editor() {
     if (!note?.id) return;
     if (useStore.getState().openNoteInEdit) {
       setMode('split');
-      useStore.setState({ openNoteInEdit: false });
+      // 不在这里清标记：StrictMode 下 effect 会跑两遍，第一遍清掉后第二遍就会落回预览。
+      // 标记由 selectNote 清除（选别的笔记时），新建笔记保持到用户自己切走。
       return;
     }
     setMode('preview');
