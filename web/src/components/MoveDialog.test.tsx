@@ -102,7 +102,7 @@ describe('MoveDialog', () => {
     const { getByPlaceholderText, queryByText, getByText } = render(
       <MoveDialog title="移动" folders={FOLDERS} onMove={vi.fn()} onCancel={vi.fn()} />
     );
-    const input = getByPlaceholderText('move.search_placeholder');
+    const input = getByPlaceholderText('move.search_placeholder') as HTMLInputElement;
     fireEvent.change(input, '项目');
     expect(getByText('项目 A')).toBeTruthy();
     expect(queryByText('个人')).toBeNull();
