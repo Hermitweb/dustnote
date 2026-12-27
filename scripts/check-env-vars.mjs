@@ -70,6 +70,8 @@ export const RUNTIME_VARS = {
   DUSTNOTE_DOCKER_TOKEN_URL:
     '开发/构建期变量：覆盖 digest 解析用的 token 端点（镜像源各有各的），部署机不用',
   DUSTNOTE_DOCKER_SERVICE: '开发/构建期变量：覆盖 digest 解析用的 token service 参数，部署机不用',
+  ESBUILD_BINARY_PATH:
+    'esbuild 官方构建工具变量；scripts/esbuild-binary.mjs 自动探测并注入，部署机不用配',
 };
 
 /**

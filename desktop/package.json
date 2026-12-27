@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "tauri dev",
     "dev:web": "vite",
-    "build": "tsc -b && vite build && tauri build",
+    "build": "tsc -b && node ../scripts/esbuild-binary.mjs vite build && tauri build",
     "build:web": "vite build",
     "tauri": "tauri",
     "typecheck": "tsc -b --noEmit",

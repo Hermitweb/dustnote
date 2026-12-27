@@ -6,7 +6,7 @@
   "description": "DustNote 项目官网（GitHub Pages 静态站，复用 shared 设计令牌）",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b --noEmit && vite build",
+    "build": "tsc -b --noEmit && node ../scripts/esbuild-binary.mjs vite build",
     "preview": "vite preview --port 4180",
     "typecheck": "tsc -b --noEmit",
     "lint": "eslint src --ext .ts",
