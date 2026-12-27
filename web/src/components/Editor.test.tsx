@@ -133,7 +133,7 @@ describe('Editor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetState();
-    H.restoreNoteImages.mockImplementation(async (s: string) => s);
+    H.restoreNoteImages.mockImplementation(async (...a: unknown[]) => a[0] as string);
     H.replaceMissingImageRefs.mockImplementation((s: string) => s);
     H.buildBacklinkIndex.mockReturnValue(new Map());
     H.cachedWikilinks.mockReturnValue([]);
