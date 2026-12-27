@@ -235,6 +235,12 @@ jobs:
       #   tinypool ×2   vitest worker pool。补丁版 2.1.2 越过声明 ^1.1.1（跨大版本），
       #                 仿 serialize-javascript 6→7 先例用 override 抬，并以 pnpm test
       #                 11/11 实证兼容（vitest 全部经 tinypool 起 worker，不兼容即崩）。
+      # 2026-12-26 新增（有补丁 → 已用 pnpm.overrides 修复，不豁免）：
+      #   follow-redirects ×2  → override 1.16.1（1.16.0 起才受影响，补丁是 1.16.1）
+      #   launch-editor / vite → override 2.14.2 / 6.4.4（同一公告；vite 是 launch-editor 的调用方）
+      #   body-parser          → override ~1.20.9（1.x 分支的补丁版；express 4 不走 2.x）
+      #   zod                  → server 直接依赖升 ^4.6.6（公告范围写 <4.6.6，3.x 无补丁；
+      #                          跨大版本，以 557 条服务端测试 + typecheck 实证兼容）
       - name: Security Audit
         run: |
           set +e
