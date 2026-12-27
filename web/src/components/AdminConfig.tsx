@@ -9,6 +9,7 @@ import type { IconName } from '@dustnote/shared';
 import { toast } from '../lib/toast';
 import { copyText } from '../lib/clipboard';
 import { errorText } from '../lib/error-text';
+import { getDeviceId } from '../lib/device';
 import { ConfirmDialog } from './ConfirmDialog';
 import {
   getConfig,
@@ -20,6 +21,18 @@ import {
   CONFIG_DEFAULTS,
   type AppConfig,
 } from '../lib/config';
+
+/** 服务端 /api/v1 除白名单外都要求 X-Client-* 头（middleware/version-check.ts）。
+ *  配置页是浏览器控制台、不在客户端请求链路上，此前漏带这些头，
+ *  「读取/登记规范地址」一律被 400 missing_client_headers 拦下。 */
+function clientHeaders(): Record<string, string> {
+  return {
+    'X-Client-Version': __APP_VERSION__,
+    'X-Client-Platform': 'web',
+    'X-Client-Channel': 'stable',
+    'X-Client-Device-Id': getDeviceId(),
+  };
+}
 
 /** apiBase 形状校验：允许相对路径（同源部署）或 http(s) 绝对地址。
  *  返回错误 key（i18n），null = 合法。 */
@@ -177,6 +190,7 @@ export function AdminConfig({ onClose }: { onClose: () => void }) {
     try {
       const res = await fetch(`${cfg.apiBase.trim().replace(/\/+$/, '')}/config/server-endpoint`, {
         credentials: 'omit',
+        headers: clientHeaders(),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { serverUrl?: string | null };
@@ -198,7 +212,7 @@ export function AdminConfig({ onClose }: { onClose: () => void }) {
     try {
       const res = await fetch(`${cfg.apiBase.trim().replace(/\/+$/, '')}/config/server-endpoint`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { ...clientHeaders(), 'content-type': 'application/json' },
         body: JSON.stringify({ serverUrl: serverRoot() }),
       });
       if (res.status === 409) {

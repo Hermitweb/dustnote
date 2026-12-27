@@ -6,7 +6,7 @@
  * 拖拽 / 右键 / 新建文件夹弹窗等深层交互 jsdom 时序脆弱，撤项留 E2E。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render } from '../test/render';
+import { render, act } from '../test/render';
 
 // jsdom 无 matchMedia（RailLabelTip / 响应式布局用），最小 polyfill
 if (typeof window !== 'undefined' && !window.matchMedia) {
@@ -148,6 +148,55 @@ describe('Sidebar', () => {
     );
     // 在线状态 / 回收站等 i18n 入口
     expect(container.textContent).toMatch(/sidebar\./);
+    unmount();
+  });
+
+  it('侧栏笔记叶子右键 → 打开笔记右键菜单（与右侧列表同一套动作）', async () => {
+    H.storeState.notes = new Map([
+      [
+        'n1',
+        {
+          id: 'n1',
+          folderId: 'f1',
+          deletedAt: null,
+          isPinned: false,
+          isFavorite: false,
+          serverUpdatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    ]);
+    H.storeState.notesPlain = new Map([
+      ['n1', { id: 'n1', title: '笔记甲', content: '', tags: [] }],
+    ]);
+    const { unmount, container } = render(<Sidebar />);
+    await vi.waitFor(() => expect(container.textContent).toContain('工作'), {
+      timeout: 4000,
+      interval: 20,
+    });
+    // 展开文件夹 → 露出笔记叶子
+    const folderBtn = container.querySelector<HTMLButtonElement>('button[aria-label="工作"]');
+    expect(folderBtn).toBeTruthy();
+    act(() => {
+      folderBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await vi.waitFor(
+      () => expect(container.querySelector('button[aria-label="笔记甲"]')).toBeTruthy(),
+      {
+        timeout: 4000,
+        interval: 20,
+      }
+    );
+    const leaf = container.querySelector<HTMLButtonElement>('button[aria-label="笔记甲"]')!;
+    act(() => {
+      leaf.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    });
+    await vi.waitFor(
+      () => {
+        expect(container.textContent).toContain('sidebar.ctx.move');
+        expect(container.textContent).toContain('sidebar.ctx.delete');
+      },
+      { timeout: 4000, interval: 20 }
+    );
     unmount();
   });
 

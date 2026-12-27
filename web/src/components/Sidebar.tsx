@@ -165,10 +165,19 @@ export function Sidebar() {
   const renderNoteLeaf = (n: { id: string; isPinned?: boolean }, indent: string) => {
     const plain = notesPlain.get(n.id);
     const active = selectedNoteId === n.id;
+    const note = notes.get(n.id);
     return (
       <button
         key={n.id}
         onClick={() => selectNote(n.id)}
+        onContextMenu={(e) =>
+          openCtxMenu(e, {
+            type: 'note',
+            id: n.id,
+            name: plain?.title ?? '',
+            folderId: note?.folderId ?? null,
+          })
+        }
         aria-label={plain?.title}
         data-rail-label={plain?.title}
         className={`flex h-7 min-w-0 items-center gap-1.5 rounded text-left text-sm transition-colors ${indent} ${

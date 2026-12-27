@@ -212,7 +212,7 @@ describe('useNoteScope - sorting & batch actions', () => {
     expect(capture().selectedIds.size).toBe(0);
   });
 
-  it('selectAll：当前未选 → 全选 + selecting=true', () => {
+  it('selectAll：当前未选 → 全选，且不改变选择态', () => {
     storeState.notes = new Map([
       ['n1', makeNote('n1', {})],
       ['n2', makeNote('n2', {})],
@@ -223,12 +223,13 @@ describe('useNoteScope - sorting & batch actions', () => {
     ]);
     const r = renderAndCapture();
     expect(capture().selectedIds.size).toBe(0);
+    act(() => r.setSelecting(true));
     act(() => r.selectAll());
     expect(capture().selectedIds.size).toBe(2);
     expect(capture().selecting).toBe(true);
   });
 
-  it('selectAll：当前已全选 → 清空', () => {
+  it('selectAll：当前已全选 → 清空，但仍留在选择态（退出由 exitSelect 负责）', () => {
     storeState.notes = new Map([
       ['n1', makeNote('n1', {})],
       ['n2', makeNote('n2', {})],
@@ -238,11 +239,24 @@ describe('useNoteScope - sorting & batch actions', () => {
       ['n2', { title: 'n2', content: '', tags: [] }],
     ]);
     renderAndCapture();
+    act(() => capture().setSelecting(true));
     // 每次调用都用 capture() 取最新 callback（useCallback 闭包依赖 selectedIds）
     act(() => capture().selectAll());
     expect(capture().selectedIds.size).toBe(2);
     act(() => capture().selectAll());
     expect(capture().selectedIds.size).toBe(0);
-    expect(capture().selecting).toBe(false);
+    expect(capture().selecting).toBe(true);
+  });
+
+  it('toggleSelect：取消最后一个勾选后仍留在选择态', () => {
+    storeState.notes = new Map([['n1', makeNote('n1', {})]]);
+    storeState.notesPlain = new Map([['n1', { title: 'n1', content: '', tags: [] }]]);
+    const r = renderAndCapture();
+    act(() => r.setSelecting(true));
+    act(() => r.toggleSelect('n1'));
+    expect(capture().selectedIds.size).toBe(1);
+    act(() => r.toggleSelect('n1'));
+    expect(capture().selectedIds.size).toBe(0);
+    expect(capture().selecting).toBe(true);
   });
 });

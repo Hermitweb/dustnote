@@ -142,7 +142,7 @@ export function NoteList() {
           ? `${t('editor.unfiled')} (${visibleNotes.length})`
           : `${folders.find((x) => x.id === selectedFolderId)?.name ?? t('sidebar.notes')} (${visibleNotes.length})`;
 
-  const hasAll = visibleNotes.length > 0 && selectedIds.size === visibleNotes.length;
+  const hasAll = visibleNotes.length > 0 && visibleNotes.every((n) => selectedIds.has(n.id));
 
   /** 右键菜单的单条操作复用批量通道，避免两套删除逻辑分叉 */
   const onlyThis = (id: string) => {
@@ -184,7 +184,9 @@ export function NoteList() {
         )}
         {visibleNotes.length > 0 && (
           <button
-            onClick={selectAll}
+            /* 未在选择态 → 进入选择态（不预选任何一条）；已在选择态 → 只切换全选 / 取消全选，
+               退出交给底部工具条的关闭按钮（toggleSelect 取消最后一条也不会退出） */
+            onClick={() => (selecting ? selectAll() : setSelecting(true))}
             className="rounded px-2 py-1 text-xs font-medium text-accent-text hover:bg-surface-bg"
           >
             {selecting
@@ -343,35 +345,36 @@ export function NoteList() {
         </ul>
       )}
 
-      {selecting && selectedIds.size > 0 && (
+      {selecting && (
         <div className="flex flex-none flex-wrap items-center gap-2 border-t border-surface-border bg-surface-card px-5 py-2.5">
           <span className="text-xs font-semibold text-accent-text">
             {t('sidebar.selected_count', { count: selectedIds.size })}
           </span>
           <span className="flex-1" />
-          {!isTrash ? (
-            <>
-              <BatchBtn k="sidebar.batch.pin" onClick={() => void batchAction('pin')} />
-              <BatchBtn k="sidebar.batch.unpin" onClick={() => void batchAction('unpin')} />
-              <BatchBtn k="sidebar.batch.fav" onClick={() => void batchAction('fav')} />
-              <BatchBtn k="sidebar.batch.unfav" onClick={() => void batchAction('unfav')} />
-              <BatchBtn k="sidebar.batch.move" onClick={() => setShowMoveDialog(true)} />
-              <BatchBtn
-                k="sidebar.batch.delete"
-                variant="danger"
-                onClick={() => void batchAction('delete')}
-              />
-            </>
-          ) : (
-            <>
-              <BatchBtn k="sidebar.batch.restore" onClick={() => void batchAction('restore')} />
-              <BatchBtn
-                k="sidebar.batch.perm_delete"
-                variant="danger"
-                onClick={() => void batchAction('permdelete')}
-              />
-            </>
-          )}
+          {selectedIds.size > 0 &&
+            (!isTrash ? (
+              <>
+                <BatchBtn k="sidebar.batch.pin" onClick={() => void batchAction('pin')} />
+                <BatchBtn k="sidebar.batch.unpin" onClick={() => void batchAction('unpin')} />
+                <BatchBtn k="sidebar.batch.fav" onClick={() => void batchAction('fav')} />
+                <BatchBtn k="sidebar.batch.unfav" onClick={() => void batchAction('unfav')} />
+                <BatchBtn k="sidebar.batch.move" onClick={() => setShowMoveDialog(true)} />
+                <BatchBtn
+                  k="sidebar.batch.delete"
+                  variant="danger"
+                  onClick={() => void batchAction('delete')}
+                />
+              </>
+            ) : (
+              <>
+                <BatchBtn k="sidebar.batch.restore" onClick={() => void batchAction('restore')} />
+                <BatchBtn
+                  k="sidebar.batch.perm_delete"
+                  variant="danger"
+                  onClick={() => void batchAction('permdelete')}
+                />
+              </>
+            ))}
           <button
             onClick={exitSelect}
             className="rounded p-1 text-surface-muted hover:bg-surface-bg"

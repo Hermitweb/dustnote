@@ -107,6 +107,8 @@ const resources = {
         /* 舞台目的地（web/src/lib/stage.ts 的四种落点里，导航轨暴露的三个） */
         overview: '概览',
         menu_rename: '重命名',
+        menu_move: '移动到',
+        menu_delete: '删除',
         tags_filter: '按标签筛选',
         resize_width: '拖动调整侧栏宽度（双击复位）',
         tags_clear: '取消标签筛选',
@@ -1130,6 +1132,8 @@ const resources = {
         title: 'Sidebar',
         overview: 'Overview',
         menu_rename: 'Rename',
+        menu_move: 'Move to',
+        menu_delete: 'Delete',
         tags_filter: 'Filter by tag',
         resize_width: 'Drag to resize the sidebar (double-click to reset)',
         tags_clear: 'Clear tag filter',

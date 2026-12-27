@@ -192,22 +192,19 @@ export function useNoteScope() {
   }, []);
 
   const toggleSelect = useCallback((id: string) => {
+    // 取消最后一个勾选也留在选择态：否则用户想「取消全选再逐个点」时会被直接踢出选择
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-        if (next.size === 0) setSelecting(false);
-        return next;
-      }
-      next.add(id);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   }, []);
 
   const selectAll = useCallback(() => {
-    const all = visibleNotes.length > 0 && selectedIds.size === visibleNotes.length;
+    // 只切换全选 / 取消全选，不改变是否在选择态（退出由 exitSelect 负责）
+    const all = visibleNotes.length > 0 && visibleNotes.every((n) => selectedIds.has(n.id));
     setSelectedIds(all ? new Set() : new Set(visibleNotes.map((n) => n.id)));
-    setSelecting(!all);
   }, [visibleNotes, selectedIds]);
 
   const doBatchAction = useCallback(
