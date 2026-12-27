@@ -121,6 +121,8 @@ bash deploy/update-ghcr.sh 2.5.55      # 指定版本（回滚也用它）
 
 - 镜像由 `.github/workflows/docker-image.yml` 在 tag 推送时构建（amd64 + arm64），
   推 `<版本号>`、`v<版本号>`、`latest`；tag 必须与 `package.json` 版本一致。
+- 同一 workflow 的 `workflow_dispatch`（`ref=main`）另推 `:edge` 与 `:sha-<短哈希>`
+  （仅 amd64，不动 `latest`），供服务器上先行验证未发版代码；`tag=` 补推旧版本时只写版本 tag。
 - `.env` 里 `IMAGE_TAG` 决定拉哪个 tag，`SERVER_VERSION` 决定容器自报的版本；
   更新脚本会把两者一起改成目标版本，起不来时自动回滚并重建旧容器。
 - 更新前会校验目标 tag 在 ghcr.io 上确实存在，避免「版本号已改、镜像还没推」时白停机。
@@ -160,6 +162,23 @@ bash deploy/update-ghcr.sh 2.5.55      # 指定版本（回滚也用它）
 **更新**：编排 → 编辑 → 把 `IMAGE_TAG` 与 `SERVER_VERSION`（以及 `RECOMMENDED_CLIENT_VERSION`）
 改成新版本号 → 保存 → 启动（或「重建」并勾选拉取镜像）。`pull_policy: always` 保证
 即使 tag 没变也会向 GitHub 校验镜像；目标 tag 在 ghcr.io 上不存在时拉取会直接失败报错。
+
+> **「重启」不会换镜像。** 重启只是把旧容器再起一遍，`pull_policy` 只在 `up`（启动 / 重建）
+> 时生效——发版后只点「重启」，容器会继续跑旧镜像。更新后用下面两条确认容器换到了刚拉下来的镜像
+> （两行输出一致才算成功）：
+>
+> ```bash
+> docker inspect dustnote --format '{{.Image}}'                                      # 容器在用的
+> docker image inspect ghcr.io/hermitweb/dustnote:<IMAGE_TAG> --format '{{.Id}}'     # 刚拉下来的
+> ```
+
+**跟踪未发版代码（`IMAGE_TAG=edge`）**：`edge` 是会移动的 tag，每次更新都是
+「编排 → 重建（勾选拉取镜像）」，不需要改任何版本号。但容器自报的版本号**不会变**
+（仍是 `SERVER_VERSION`），只能靠上面的镜像 ID 对比来确认是否更新成功；edge 也没有回滚锚点，
+服务器上验证通过后请尽快发 tag、把 `IMAGE_TAG` 切回版本号。
+
+**别依赖默认的 `latest`**：`latest` 只在推送 `vX.Y.Z` tag 时移动，补推旧版本不会动它。
+`.env` 里不写 `IMAGE_TAG` 时 compose 会拉 `latest`，可能拿到很旧的镜像——务必显式写版本号。
 
 > 若面板版本较老、创建对话框没有「环境变量」字段：用「文件」在编排目录下新建
 > `.env`，内容同上，再点启动。
