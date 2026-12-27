@@ -46,6 +46,10 @@ jobs:
     name: Build Miniprogram (H5 + WeApp)
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # 发布包的部署引导地址：源码里不再写死任何运营地址（自托管构建必须显式注入，
+    # 漏注入时是「不预置」而不是把用户引到别人的服务器）。
+    env:
+      DUSTNOTE_DEPLOY_URL: https://napi.iniess.cn
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4

@@ -60,6 +60,11 @@ jobs:
         run: pnpm --filter @dustnote/shared build && node scripts/gen-mp-tokens.mjs --check
       - name: Test alerting bridge (P0-2 last hop)
         run: pnpm test:monitoring
+      - name: Test web clipper crypto contract (fixed vectors)
+        # 扩展的 crypto.js 是 shared/src/crypto.ts 的 WebCrypto 移植，没有构建步骤也没有
+        # 类型检查覆盖；固定向量一旦漂移，用户剪藏的密文客户端解不开。跨实现比对在
+        # client-core 的 clipper-parity.test.ts（随 pnpm test 跑），这里补固定向量。
+        run: pnpm test:extensions
       - name: Verify Docker build context covers cross-package imports
         # v2.5.46 服务器升级连挂两次的固化：Dockerfile COPY 白名单漏 shared 下
         # tokens.css / tailwind-colors.mjs，而 CI 的 docker build 是 main-only，
@@ -100,6 +105,11 @@ jobs:
         # 而是「照文档装完，某个功能静默走默认值」（备份写到没挂载的目录、
         # 字段加密悄悄回退用 JWT_SECRET 派生）。主栈与监控栈各查各的清单。
         run: pnpm env:check
+      - name: Verify deploy guide URL lives only in release config
+        # 小程序源码曾经回落一个运营实例域名：自托管构建漏注入 DUSTNOTE_DEPLOY_URL 时，
+        # 产物会把新用户引导到别人的服务器——不是功能失效，是数据流向错误的目标。
+        # 这条同时要求 release/ci 的发布 job 显式注入 https 地址。
+        run: pnpm deploy:check
       - name: Check API inventory is not stale
         run: pnpm api:check
       - name: Validate nginx config syntax with the production nginx
@@ -421,6 +431,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: [lint, typecheck, test, audit]
+    # 与 release 同值：CI 产物就是官方体验版的来源，引导地址由发布配置给，不写进源码。
+    env:
+      DUSTNOTE_DEPLOY_URL: https://napi.iniess.cn
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4

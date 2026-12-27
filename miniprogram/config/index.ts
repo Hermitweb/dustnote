@@ -23,8 +23,9 @@ export default {
    *
    *   DUSTNOTE_DEPLOY_URL=https://your-server.example.com pnpm build:miniprogram
    *
-   * 留空 = 官方实例兜底，等于官方发布包的默认行为。引导地址之所以必须构建期给，
-   * 是因为 weapp 的 request 合法域名在上传时就固定了，运行期没法再改。
+   * 留空 = 不预置引导（走选择页手动填地址）。官方发布包由 release 工作流注入
+   * 自己的地址。引导地址必须构建期给，是因为 weapp 的 request 合法域名在上传时
+   * 就固定了，运行期没法再改。
    */
   env: {
     DUSTNOTE_DEPLOY_URL: JSON.stringify(process.env.DUSTNOTE_DEPLOY_URL ?? ''),
