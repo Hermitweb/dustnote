@@ -244,6 +244,12 @@ jobs:
       #   node-forge ×4        → override 1.4.1（此前无补丁只能豁免，上游 1.4.1 已修）
       #   zod                  → server / shared 直接依赖升 ^4.6.6（公告范围写 <4.6.6，3.x 无补丁；
       #                          跨大版本，以 557 条服务端 + 287 条 shared 测试与 typecheck 实证兼容）
+      #   webpack-dev-middleware → override 7.4.6
+      #   cross-spawn（critical）→ override 7.1.0 / 6.0.7（按大版本分别抬）
+      #   websocket-driver ×3    → override 0.8.0
+      #   ws ×3                  → override 8.23.0 / 7.5.14 / 6.2.7（同样按大版本分别抬）
+      #   http-proxy-middleware  → override 2.0.12
+      #   html-minifier          → override 5.6.1（4.x 无补丁；以 build:weapp 实证 Taro 构建链可用）
       - name: Security Audit
         run: |
           set +e
