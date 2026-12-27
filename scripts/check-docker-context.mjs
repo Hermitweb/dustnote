@@ -101,6 +101,35 @@ export function collectCrossPackageRefs(root) {
   return refs;
 }
 
+/**
+ * 构建脚本里 `node ../<相对路径>` 引用的仓库内文件（按包解析成仓库根相对路径）。
+ *
+ * 为什么单列：COPY 白名单漏的是「脚本调用的文件」而不是「源码 import 的文件」时，
+ * 同样只在镜像构建阶段才炸（v2.5.55：web 的 build 改成
+ * `node ../scripts/esbuild-binary.mjs vite build`，Dockerfile 没 COPY scripts/，
+ * CI 全源树与本地构建都绿，GHCR 镜像构建 ENOENT）。
+ */
+export function collectBuildScriptRefs(buildScripts, root = ROOT) {
+  const refs = new Set();
+  for (const [pkg, cmd] of Object.entries(buildScripts ?? {})) {
+    for (const m of String(cmd ?? '').matchAll(/node\s+["']?((?:\.\.\/)+[\w./@-]+)["']?/g)) {
+      const rel = relative(root, resolve(root, pkg, m[1])).replace(/\\/g, '/');
+      if (!rel.startsWith('..')) refs.add(rel);
+    }
+  }
+  return refs;
+}
+
+/** 哪些引用没有被 COPY 白名单覆盖（目录级祖先覆盖与 <pkg>/src 规则同 main） */
+export function uncoveredRefs(refs, copySources) {
+  const covered = (ref) => copySources.some((c) => ref === c || ref.startsWith(c + '/'));
+  return [...refs].filter((ref) => {
+    if (covered(ref)) return false;
+    const segs = ref.split('/');
+    return !(segs[1] === 'src' && copySources.includes(`${segs[0]}/src`));
+  });
+}
+
 // ── 2) Dockerfile COPY 白名单（构建段，跳过 --from 多阶段拷贝）────────
 function collectCopySources(dockerfile) {
   const copySources = [];
@@ -115,6 +144,22 @@ function collectCopySources(dockerfile) {
   return copySources;
 }
 
+/** 镜像构建段会执行 build 的 workspace 包（与 Dockerfile 的 pnpm --filter 对齐） */
+const BUILD_SCRIPT_PKGS = ['shared', 'client-core', 'server', 'web'];
+
+function readBuildScripts(root) {
+  const out = {};
+  for (const pkg of BUILD_SCRIPT_PKGS) {
+    try {
+      const json = JSON.parse(readFileSync(join(root, pkg, 'package.json'), 'utf8'));
+      out[pkg] = json.scripts?.build ?? '';
+    } catch {
+      /* 包缺失或清单损坏：交给各自的构建去报 */
+    }
+  }
+  return out;
+}
+
 function main() {
   const refs = collectCrossPackageRefs(ROOT);
   const dockerfile = readFileSync(join(ROOT, 'Dockerfile'), 'utf8');
@@ -127,23 +172,34 @@ function main() {
   // 深度 ≤2 段的路径如 shared/src/x.ts 已被 COPY shared/src 覆盖——全部按结果判定）
   const failures = [];
   for (const ref of refs) {
-    const segs = ref.split('/');
     // 不论深度——单文件跨包引用（shared/tailwind-colors.mjs）与目录级
     // （shared/styles/tokens.css）同等校验；深度 <3 放行会让文件级缺口溜走
     // （v2.5.46 二次升级实锤：tailwind.config.js require 单文件被放走）
     if (covered(ref)) continue;
     // 深层源码引用：其 <pkg>/src 顶层若已 COPY 则覆盖
-    if (segs[1] === 'src' && copySources.includes(`${segs[0]}/src`)) continue;
+    if (ref.split('/')[1] === 'src' && copySources.includes(`${ref.split('/')[0]}/src`)) continue;
     failures.push(ref);
   }
 
-  if (failures.length) {
-    console.error('[FAIL] 以下跨包资源引用未被 Dockerfile COPY 白名单覆盖：');
-    for (const f of failures) console.error('  -', f);
+  // 构建脚本（package.json 的 build）经 node 调用的仓库内文件，同样必须在白名单里
+  const buildRefs = collectBuildScriptRefs(readBuildScripts(ROOT));
+  const buildFailures = uncoveredRefs(buildRefs, copySources);
+
+  if (failures.length || buildFailures.length) {
+    if (failures.length) {
+      console.error('[FAIL] 以下跨包资源引用未被 Dockerfile COPY 白名单覆盖：');
+      for (const f of failures) console.error('  -', f);
+    }
+    if (buildFailures.length) {
+      console.error('[FAIL] 以下「构建脚本调用的文件」未被 Dockerfile COPY 白名单覆盖：');
+      for (const f of buildFailures) console.error('  -', f);
+    }
     console.error('修复：构建段补 COPY <源目录> <目标目录>，或将引用改为构建期生成。');
     process.exit(1);
   }
-  console.log(`✓ docker-context: ${refs.size} 条跨包引用全部被 COPY 白名单覆盖`);
+  console.log(
+    `✓ docker-context: ${refs.size} 条跨包引用 + ${buildRefs.size} 条构建脚本引用全部被 COPY 白名单覆盖`
+  );
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) main();

@@ -41,6 +41,9 @@
   源码，而 Docker 上下文里没有它（`docker:check` 已特意把测试排除在构建依赖之外），2.5.55 首次
   构建镜像因此失败。按 server 的既有约定拆出 `client-core/tsconfig.test.json`：构建配置排除
   `*.test.ts`，`typecheck` 仍覆盖它们。
+- **镜像构建：Dockerfile 补 `COPY scripts/esbuild-binary.mjs`**：web 的 build 脚本经它启动
+  vite，白名单漏了它同样只在镜像构建阶段 ENOENT。`docker:check` 新增校验「构建脚本调用的
+  文件」也被 COPY 覆盖，并带夹具测试。
 
 ### 修复
 

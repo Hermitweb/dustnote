@@ -16,7 +16,11 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-import { collectCrossPackageRefs } from './check-docker-context.mjs';
+import {
+  collectCrossPackageRefs,
+  collectBuildScriptRefs,
+  uncoveredRefs,
+} from './check-docker-context.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'check-docker-context.mjs');
 
@@ -78,4 +82,22 @@ test('夹具：只有测试文件引用跨包资源时，结果为空（不逼 D
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('构建脚本里 node ../scripts/... 被解析成仓库根相对路径', () => {
+  const refs = collectBuildScriptRefs(
+    {
+      web: 'tsc -b && node ../scripts/esbuild-binary.mjs vite build',
+      server: 'tsc -p tsconfig.json',
+    },
+    '/repo'
+  );
+  assert.deepEqual([...refs], ['scripts/esbuild-binary.mjs']);
+});
+
+test('构建脚本引用的文件未被 COPY 覆盖 → 报缺口；COPY 单文件或目录都算覆盖', () => {
+  const refs = new Set(['scripts/esbuild-binary.mjs']);
+  assert.deepEqual(uncoveredRefs(refs, ['shared/src', 'web/src']), ['scripts/esbuild-binary.mjs']);
+  assert.deepEqual(uncoveredRefs(refs, ['scripts/esbuild-binary.mjs']), []);
+  assert.deepEqual(uncoveredRefs(refs, ['scripts']), []);
 });

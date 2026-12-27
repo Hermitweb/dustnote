@@ -38,6 +38,10 @@ COPY server/src server/src
 COPY client-core/src client-core/src
 COPY web/src web/src
 COPY web/public web/public
+# web 的 build 脚本经 scripts/esbuild-binary.mjs 起 vite（Windows 上把 esbuild 二进制
+# 挪到临时目录）；COPY 白名单漏了它，镜像构建就在 web build 阶段 ENOENT。
+# docker:check 会校验「构建脚本 node ../scripts/... 引用的文件」都被 COPY 覆盖。
+COPY scripts/esbuild-binary.mjs scripts/
 RUN pnpm --filter @dustnote/shared build
 RUN pnpm --filter @dustnote/client-core build
 RUN pnpm --filter @dustnote/server build
