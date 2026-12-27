@@ -66,7 +66,7 @@
 | `site/`        | [site/README.md](../site/README.md)                                                     | 官网为什么带 24 条测试、怎么发布到 Pages         |
 | `scripts/`     | [scripts/README.md](../scripts/README.md)                                               | 每条门禁对应哪次事故、门禁自己归谁测             |
 | `e2e/`         | [e2e/README.md](../e2e/README.md)                                                       | 视觉基线与对比度断言怎么跑、什么不许顺手更新     |
-| `extensions/`  | [extensions/README.md](../extensions/README.md)                                         | 网页剪藏扩展的权限与明文边界                     |
+| `extensions/`  | [extensions/README.md](../extensions/README.md)                                         | 网页剪藏扩展的权限边界；SEC-R05 端到端加密已落地 |
 | `deploy/`      | [deploy/README.md](../deploy/README.md) · [monitoring/](../deploy/monitoring/README.md) | 部署包结构；监控栈与告警链路                     |
 | 全局           | [CONTRIBUTING.md](../CONTRIBUTING.md)                                                   | 门禁总表与来历、提交与 PR 流程、变异验证文化     |
 

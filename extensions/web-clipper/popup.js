@@ -1,40 +1,264 @@
+/* global chrome */
 /**
  * DustNote Web Clipper - Popup Script
  *
- * 从当前页面提取内容，发送到 DustNote 服务器创建笔记。
+ * 从当前页面提取内容，用主密码派生的密钥做端到端加密，再 POST 到 DustNote。
+ * 加密实现见 crypto.js（与 @dustnote/shared 逐字节等价，契约测试在
+ * client-core/src/clipper-parity.test.ts）。
+ *
+ * 密钥链路：主密码 → PBKDF2(salt) → HKDF 分叉出 KEK / authKey
+ *   → authKey 换 access token + wrappedMasterKey → KEK 解封出 masterKey
+ *   → masterKey + noteId||userId 作 AAD 的 AES-GCM 加密正文 → 服务端只存密文。
+ *
+ * 主密码与 masterKey 只在内存里存活：不写 chrome.storage，弹窗关闭即消失。
  */
+
+import {
+  deriveSecrets,
+  encryptNote,
+  fromBase64,
+  noteAad,
+  randomUuid,
+  toBase64,
+  unwrapKey,
+  zeroize,
+} from './crypto.js';
+
+/** 客户端版本：服务端 version-check 会拿它比 minClientVersion，随发版 bump */
+const CLIENT_VERSION = '2.5.54';
+const CLIENT_PLATFORM = 'web';
+const CLIENT_CHANNEL = 'stable';
+const DEVICE_NAME = 'DustNote Web Clipper';
 
 const $ = (id) => document.getElementById(id);
 
-async function init() {
-  const { serverUrl, token } = await chrome.storage.local.get(['serverUrl', 'token']);
+/** 持久化配置：只有服务器地址与设备 ID，绝不落主密码 / masterKey */
+const config = { serverUrl: '', deviceId: '' };
+/** 内存态会话：masterKey / accessToken 随弹窗关闭消失 */
+let session = null;
 
-  if (!serverUrl || !token) {
-    $('config-section').style.display = 'block';
-    $('clip-section').style.display = 'none';
+function showStatus(msg, type) {
+  const el = $('status');
+  el.textContent = msg;
+  el.className = `status ${type}`;
+}
+
+function setUnlockBusy(busy) {
+  const btn = $('unlock-btn');
+  btn.disabled = busy;
+  btn.textContent = busy ? 'Unlocking...' : 'Unlock';
+}
+
+function setClipBusy(busy) {
+  const btn = $('clip-btn');
+  if (!session) {
+    btn.disabled = true;
+    btn.textContent = 'Save to DustNote';
+    return;
+  }
+  btn.disabled = busy;
+  btn.textContent = busy ? 'Saving...' : 'Save to DustNote';
+}
+
+function reflectUnlockState() {
+  $('lock-btn').hidden = !session;
+  $('master-password').value = '';
+  $('master-password').disabled = !!session;
+  $('server-url').disabled = !!session;
+  setClipBusy(false);
+  $('clip-note').textContent = session
+    ? '已解锁：保存会把正文用 masterKey 加密（AAD 绑定 noteId||userId）后上传。'
+    : '未解锁：保存按钮不可用，也不会发送任何请求。';
+}
+
+function clientHeaders() {
+  return {
+    'X-Client-Version': CLIENT_VERSION,
+    'X-Client-Platform': CLIENT_PLATFORM,
+    'X-Client-Channel': CLIENT_CHANNEL,
+    'X-Client-Device-Id': config.deviceId,
+  };
+}
+
+/** 统一 API 调用：注入 X-Client-* 与 Bearer，网络/HTTP 错误归一为带 status 的 Error */
+async function api(method, path, body) {
+  const headers = clientHeaders();
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (session?.accessToken) headers['Authorization'] = `Bearer ${session.accessToken}`;
+
+  let res;
+  try {
+    res = await fetch(`${config.serverUrl}/api/v1${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    const err = new Error('网络连接失败，请检查服务器地址与网络');
+    err.status = 0;
+    throw err;
+  }
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.message || data.error || `HTTP ${res.status}`);
+    err.status = res.status;
+    err.code = data.error;
+    throw err;
+  }
+  return data;
+}
+
+/** 把服务端/网络错误翻译成用户能看懂的中文，不裸抛 e.message */
+function describeError(e) {
+  if (e.status === 401) {
+    if (e.code === 'invalid_credentials') return '主密码错误（服务端已记录失败次数）';
+    if (e.code === 'totp_required') return '账号需要两步验证码，本扩展暂不支持';
+    return '登录状态已失效，请重新解锁';
+  }
+  if (e.status === 423) return '账号已锁定，请稍后再试';
+  if (e.status === 404) return '服务器尚未初始化，请先在客户端完成设置';
+  if (e.status === 410) return '服务器要求升级客户端版本';
+  if (e.status === 400) return '请求被服务器拒绝';
+  if (e.status === 409) return '笔记 ID 冲突，请重试';
+  return e.message || '未知错误';
+}
+
+async function unlock() {
+  const serverUrl = $('server-url').value.trim().replace(/\/+$/, '');
+  const password = $('master-password').value;
+  if (!serverUrl) return showStatus('请填写服务器地址', 'err');
+  if (!password) return showStatus('请填写主密码', 'err');
+
+  // 审计 PLAT-005：强制 https，避免密钥材料走明文通道被局域网窃取。
+  // localhost/127.0.0.1 例外（本地自托管开发场景）。
+  let origin;
+  try {
+    const parsed = new URL(serverUrl);
+    origin = parsed.origin;
+    const isLoopback = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+    if (parsed.protocol !== 'https:' && !isLoopback) {
+      return showStatus('仅支持 https 服务器地址（本地 localhost 除外）', 'err');
+    }
+  } catch {
+    return showStatus('服务器地址格式无效', 'err');
+  }
+
+  setUnlockBusy(true);
+  try {
+    // 审计 PLAT-006：不常驻 <all_urls>，按需申请用户服务器 origin 的主机权限
+    const granted = await chrome.permissions
+      .request({ origins: [origin + '/*'] })
+      .catch(() => false);
+    if (!granted) return showStatus('未获授权访问该服务器地址，无法连接', 'err');
+
+    config.serverUrl = serverUrl;
+    if (!config.deviceId) config.deviceId = randomUuid();
+    await chrome.storage.local.set({ serverUrl, deviceId: config.deviceId });
+
+    const status = await api('GET', '/auth/status');
+    if (!status.initialized) throw new Error('服务器尚未初始化，请先在客户端完成设置');
+    const kdf = status.kdfParams;
+    if (!kdf || (kdf.algorithm ?? 'pbkdf2') !== 'pbkdf2') {
+      throw new Error('账号使用 Argon2id 派生，本扩展暂不支持（请在客户端解锁）');
+    }
+    if (status.totpEnabled) throw new Error('账号已开启两步验证，本扩展暂不支持');
+
+    const { kek, authKey } = await deriveSecrets(password, fromBase64(status.pwSalt), kdf);
+    try {
+      const res = await api('POST', '/auth/unlock', {
+        authKey: toBase64(authKey),
+        deviceName: DEVICE_NAME,
+      });
+      let masterKey;
+      try {
+        masterKey = await unwrapKey(kek, res.wrappedMasterKey);
+      } catch {
+        throw new Error('无法解封主密钥：主密码不正确，或账号密钥包装已在别处变更');
+      }
+      session = { masterKey, accessToken: res.accessToken, userId: res.userId };
+    } finally {
+      zeroize(kek);
+      zeroize(authKey);
+    }
+
+    reflectUnlockState();
+    showStatus('已解锁，可以保存剪藏', 'ok');
+  } catch (e) {
+    showStatus(describeError(e), 'err');
+  } finally {
+    setUnlockBusy(false);
+  }
+}
+
+function lock() {
+  if (session) {
+    zeroize(session.masterKey);
+    session = null;
+  }
+  reflectUnlockState();
+  showStatus('已锁定，masterKey 已从内存清除', 'ok');
+}
+
+async function saveClip() {
+  if (!session) {
+    showStatus('请先解锁', 'err');
+    return;
+  }
+  const title = $('title').value.trim();
+  const content = $('content').value;
+  const url = $('url').value;
+  if (!title && !content.trim()) {
+    showStatus('没有可保存的内容', 'err');
     return;
   }
 
-  $('config-section').style.display = 'none';
-  $('clip-section').style.display = 'block';
-
-  // 获取当前页面信息
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (tab) {
-    $('title').value = tab.title || '';
-    $('url').value = tab.url || '';
-  }
-
-  // 提取页面内容
+  setClipBusy(true);
   try {
+    const noteId = randomUuid();
+    const noteContent = `# ${title}\n\n${content}\n\n---\n*Clipped from: ${url}*`;
+    const { json } = await encryptNote(
+      session.masterKey,
+      { title, content: noteContent, tags: [] },
+      noteAad(noteId, session.userId)
+    );
+    await api('POST', '/notes', {
+      id: noteId,
+      ciphertext: json,
+      keyVersion: 1,
+      isPinned: false,
+      isFavorite: false,
+      clientUpdatedAt: new Date().toISOString(),
+      folderId: null,
+    });
+    $('content').value = '';
+    showStatus('已保存到 DustNote', 'ok');
+  } catch (e) {
+    if (e.status === 401) {
+      lock();
+      showStatus('登录已过期，请重新解锁', 'err');
+    } else {
+      showStatus(describeError(e), 'err');
+    }
+  } finally {
+    setClipBusy(false);
+  }
+}
+
+async function loadActiveTab() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab) return;
+    if (tab.title) $('title').value = tab.title;
+    if (tab.url) $('url').value = tab.url;
+    if (tab.id == null) return;
     const [{ result }] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       func: () => {
         // 提取正文文本（简单实现：取最大的文本块）
         const article = document.querySelector('article, main, .content, .post, .entry');
         const el = article || document.body;
-        const text = el.innerText.trim().slice(0, 50000); // 限制 50KB
-        return text;
+        return el.innerText.trim().slice(0, 50000); // 限制 50KB
       },
     });
     $('content').value = result || '';
@@ -43,92 +267,21 @@ async function init() {
   }
 }
 
-// 保存配置
-$('save-config').addEventListener('click', async () => {
-  let serverUrl = $('server-url').value.trim().replace(/\/+$/, '');
-  const token = $('token').value;
-  if (!serverUrl || !token) return;
-
-  // 审计 PLAT-005：强制 https，避免 bearer token 走明文通道被局域网窃取。
-  // localhost/127.0.0.1 例外（本地自托管开发场景）。
-  let origin;
-  try {
-    const parsed = new URL(serverUrl);
-    origin = parsed.origin;
-    const isLoopback = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
-    if (parsed.protocol !== 'https:' && !isLoopback) {
-      showStatus('仅支持 https 服务器地址（本地 localhost 除外）', 'err');
-      return;
-    }
-  } catch {
-    showStatus('服务器地址格式无效', 'err');
-    return;
-  }
-
-  // 审计 PLAT-006：不再常驻 <all_urls>，改为按需申请用户服务器 origin 的
-  // 主机权限（去掉后 fetch POST 会被阻断，故此处显式请求）。
-  const granted = await chrome.permissions.request({ origins: [origin + '/*'] }).catch(() => false);
-  if (!granted) {
-    showStatus('未获授权访问该服务器地址，无法连接', 'err');
-    return;
-  }
-
-  await chrome.storage.local.set({ serverUrl, token });
-  showStatus('Connected!', 'ok');
-  setTimeout(init, 500);
-});
-
-// 剪藏
-$('clip-btn').addEventListener('click', async () => {
-  const { serverUrl, token } = await chrome.storage.local.get(['serverUrl', 'token']);
-  if (!serverUrl || !token) return;
-
-  const title = $('title').value;
-  const content = $('content').value;
-  const url = $('url').value;
-
-  const btn = $('clip-btn');
-  btn.disabled = true;
-  btn.textContent = 'Saving...';
-
-  try {
-    // 构造笔记内容（Markdown 格式，带来源链接）
-    const noteContent = `# ${title}\n\n${content}\n\n---\n*Clipped from: ${url}*`;
-
-    // 使用 DustNote API 创建笔记
-    const res = await fetch(`${serverUrl}/api/v1/notes`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        ciphertext: noteContent, // 注意：实际应该加密，这里简化处理
-        keyVersion: 1,
-        isPinned: false,
-        isFavorite: false,
-        clientUpdatedAt: new Date().toISOString(),
-      }),
-    });
-
-    if (res.ok) {
-      showStatus('Saved to DustNote!', 'ok');
-    } else {
-      const err = await res.json().catch(() => ({}));
-      showStatus(`Error: ${err.error || res.statusText}`, 'err');
-    }
-  } catch (e) {
-    showStatus(`Network error: ${e.message}`, 'err');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Save to DustNote';
-  }
-});
-
-function showStatus(msg, type) {
-  const el = $('status');
-  el.textContent = msg;
-  el.className = `status ${type}`;
+async function init() {
+  const { serverUrl, deviceId } = await chrome.storage.local.get(['serverUrl', 'deviceId']);
+  config.serverUrl = serverUrl || '';
+  config.deviceId = deviceId || randomUuid();
+  if (!deviceId) await chrome.storage.local.set({ deviceId: config.deviceId });
+  $('server-url').value = config.serverUrl;
+  reflectUnlockState();
+  await loadActiveTab();
 }
 
-init();
+$('unlock-btn').addEventListener('click', unlock);
+$('lock-btn').addEventListener('click', lock);
+$('clip-btn').addEventListener('click', saveClip);
+$('master-password').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') unlock();
+});
+
+init().catch((e) => showStatus(`初始化失败：${e.message || e}`, 'err'));

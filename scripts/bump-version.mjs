@@ -62,6 +62,9 @@ const VERSION_FILES = [
   'deploy/install.sh',
   'deploy/deploy.ps1', // Windows 部署脚本的兜底 $Version（2.5.53 修复时手工引入，2.5.54 收编进清单随发版刷新）
   'docs/installation-guide.md', // 版本戳示例 <版本> 占位，随发版刷新（2.5.53 修复：防漏更）
+  // 剪藏扩展的 X-Client-Version：服务端 version-check 会拿它比 minClientVersion，
+  // 不随发版刷新会让扩展在抬高 min 后被 410 拦下（SEC-R05 落地时收编）
+  'extensions/web-clipper/popup.js',
 ];
 
 // 不变量（把 v2.5.47 那次"发版把状态页刷成假绿"固化成会响的断言）：

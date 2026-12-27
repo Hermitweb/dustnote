@@ -3,7 +3,8 @@
   "name": "DustNote Web Clipper",
   "description": "Save web pages as notes to DustNote",
   "version": "1.0.0",
-  "permissions": ["activeTab", "storage", "scripting"],
+  "permissions": ["activeTab", "storage", "scripting", "permissions"],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
   "action": {
     "default_popup": "popup.html",
     "default_icon": {

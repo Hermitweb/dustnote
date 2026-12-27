@@ -108,3 +108,19 @@
 > 说明：本环境可验证 web/desktop(TS 层)/server/shared/client-core 的 typecheck、build、单测；
 > 无法运行 RN(无模拟器)、Taro weapp 真机、Tauri(Rust) 构建。对无法验证的改动我选择给精确方案而非盲改，
 > 以免把可工作的分支改到无法确认的状态。
+
+## 八、SEC-R05 落地（2026-11-15 追加）
+
+上文把 SEC-R05 列为「需真机验证」而搁置。本次把它做掉了，验证推到本环境能到的最远处：
+
+- 新增 `extensions/web-clipper/crypto.js`：WebCrypto 版 PBKDF2 / HKDF-SHA256 / AES-GCM-256 与
+  信封打包，与 `shared/src/crypto.ts` 逐字节等价；不保存主密码，KEK/authKey/masterKey 用后零化。
+- `popup` 增加解锁流程（服务器地址 + 主密码 → `/auth/status` → `/auth/unlock` → `unwrapKey`），
+  保存走 `POST /notes`，AAD 绑定 `noteId||userId`。
+- 契约测试：`extensions/web-clipper/clipper.test.mjs`（固定向量）与
+  `client-core/src/clipper-parity.test.ts`（随机输入与 `@dustnote/shared` 实时交叉、双向加解密）。
+- HTTP 联调：本机起服务端，扩展 `crypto.js` 走完整链路建笔记，回读服务端密文用 client-core
+  `decryptNote` 解开，明文一致；错误 AAD 被拒；服务端日志确认落库为密文、不含明文。
+- 已接入 `pnpm verify`（`pnpm test:extensions`）。
+- 仍受限：Chrome 扩展 API（storage/tabs/scripting/permissions）无法在本环境真机验证；
+  Argon2id 账号与 TOTP 账号显式提示不支持。

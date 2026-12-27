@@ -300,7 +300,7 @@ notes ──(1:N)── attachments(id, note_id, dek_wrapped_blob_meta, size, mi
 `audit-fixes-2026-09-19.md` / `-09-21.md` 里仍挂账的项目**已按阶段吸收**：
 
 - R0 P0-4 / P0-5：`OBS-R03` 开关、`SEC-R07`、`A11Y-R05`、`PLAT-R02`、`API-R01`
-- R1：`PLAT-001 残余`（minisign/白名单）、`SEC-R05`（clipper E2EE）、`LIFE-R01/R02`（off-site 与恢复演练）、
+- R1：`PLAT-001 残余`（minisign/白名单）、`SEC-R05`（clipper E2EE，**2026-11-15 已落地**，见 `extensions/README.md`）、`LIFE-R01/R02`（off-site 与恢复演练）、
   `TEST-007/008`（pin digest / Actions SHA）、`LIFE-008/009`
 - R2：`ARCH-R01` **已关闭**（`theme-engine` + `theme-seeds` 成为四端唯一真相源；web/desktop 运行时注入、mobile 走 `paletteFor()`、小程序走生成脚本 + CI 防漂移）
   、`ARCH-006/007`（巨型文件与 i18n 合并）、`DEP-004/006/005`（Taro4 / RN / ESLint9）、`TEST-001`（mobile 已消，desktop / miniprogram 待消）
