@@ -14,6 +14,7 @@ import { EmptyState } from './EmptyState';
 import { highlightMatches } from '../lib/search';
 import { Icon, IconText } from './Icon';
 import { MenuItem } from './MenuItem';
+import { MoveDialog } from './MoveDialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { toast } from '../lib/toast';
 import { errorText } from '../lib/error-text';
@@ -470,41 +471,15 @@ export function NoteList() {
       )}
 
       {showMoveDialog && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center scrim p-4 backdrop-blur-[2px] sm:p-6"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setShowMoveDialog(false)}
-        >
-          <div
-            className="w-full max-w-sm rounded-xl bg-surface-card p-4 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="mb-3 text-sm font-semibold">
-              {t('sidebar.batch.move')} ({selectedIds.size})
-            </h3>
-            <div className="max-h-60 space-y-1 overflow-y-auto">
-              {folders.map((f) => (
-                <button
-                  key={f.id}
-                  onClick={() => {
-                    void doBatchAction('move', f.id);
-                    setShowMoveDialog(false);
-                  }}
-                  className="block w-full truncate rounded px-3 py-2 text-left text-sm hover:bg-surface-bg"
-                >
-                  {f.name}
-                </button>
-              ))}
-            </div>
-            <button
-              onClick={() => setShowMoveDialog(false)}
-              className="mt-3 w-full rounded-lg border border-surface-border px-3 py-2 text-xs text-surface-muted hover:bg-surface-bg"
-            >
-              {t('common.cancel')}
-            </button>
-          </div>
-        </div>
+        <MoveDialog
+          title={`${t('sidebar.batch.move')} (${selectedIds.size})`}
+          folders={folders}
+          onMove={(id) => {
+            void doBatchAction('move', id);
+            setShowMoveDialog(false);
+          }}
+          onCancel={() => setShowMoveDialog(false)}
+        />
       )}
 
       {pendingBatchAction && (

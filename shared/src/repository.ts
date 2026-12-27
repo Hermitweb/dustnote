@@ -128,6 +128,12 @@ export interface DataRepository {
   /** 移动文件夹到指定父级（null = 移到顶层） */
   moveFolder(id: string, parentId: string | null): Promise<void>;
 
+  /**
+   * 按给定顺序重排同一父级下的文件夹（写回 sortOrder）。
+   * 可选：只有支持「手动排序」的实现才提供（web 单机 + 在线）；其余端忽略即可。
+   */
+  reorderFolders?(orderedIds: string[]): Promise<void>;
+
   /** 删除文件夹（笔记的 folderId 会被置为 null） */
   deleteFolder(id: string): Promise<void>;
 

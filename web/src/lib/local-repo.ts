@@ -164,6 +164,15 @@ export class LocalRepository implements DataRepository {
     await set(KEYS.folders, next);
   }
 
+  async reorderFolders(orderedIds: string[]): Promise<void> {
+    const folders = (await get<Folder[]>(KEYS.folders)) ?? [];
+    const order = new Map(orderedIds.map((id, i) => [id, i]));
+    const next = folders.map((f) =>
+      order.has(f.id) ? { ...f, sortOrder: order.get(f.id) as number } : f
+    );
+    await set(KEYS.folders, next);
+  }
+
   async deleteFolder(id: string): Promise<void> {
     const folders = (await get<Folder[]>(KEYS.folders)) ?? [];
     // 级联删除全部后代文件夹（H8）：此前只删自身,子文件夹成孤儿,下次

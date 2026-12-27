@@ -182,6 +182,23 @@ describe('foldersRouter HTTP handlers', () => {
       expect(row.name).toBe('new');
     });
 
+    it('改 sortOrder（侧栏手动排序拖拽）→ 写库', async () => {
+      seedFolder(U.top1, { name: 'a' });
+      const res = await request(app()).patch(`/api/v1/folders/${U.top1}`).send({ sortOrder: 7 });
+      expect(res.status).toBe(200);
+      const row = testDb.prepare('SELECT sort_order FROM folders WHERE id=?').get(U.top1) as {
+        sort_order: number;
+      };
+      expect(row.sort_order).toBe(7);
+    });
+
+    it('sortOrder 非法（负数）→ 400 invalid_body', async () => {
+      seedFolder(U.top1);
+      const res = await request(app()).patch(`/api/v1/folders/${U.top1}`).send({ sortOrder: -1 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('invalid_body');
+    });
+
     it('非 UUID → 400 missing_id', async () => {
       const res = await request(app()).patch('/api/v1/folders/not-a-uuid').send({ name: 'x' });
       expect(res.status).toBe(400);

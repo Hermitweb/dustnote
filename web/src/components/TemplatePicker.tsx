@@ -58,6 +58,9 @@ export function TemplatePicker({ onClose }: TemplatePickerProps) {
     }
   };
 
+  // 注意：必须渲染在侧栏 <aside> 之外（Sidebar 里放在 </aside> 之后）。
+  // 侧栏是 glass-1（backdrop-filter）→ 会给 fixed 后代造包含块，嵌在侧栏里时
+  // 遮罩只盖住侧栏、面板被压缩在左侧。
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center scrim p-4 backdrop-blur-[2px]"

@@ -115,6 +115,8 @@ export interface DataSlice {
   deleteFolder: (id: string) => Promise<void>;
   renameFolder: (id: string, name: string) => Promise<void>;
   moveFolder: (id: string, parentId: string | null) => Promise<void>;
+  /** 侧栏「手动排序」：按给定顺序重排同一父级下的文件夹（写回 sortOrder） */
+  reorderFolders: (parentId: string | null, orderedIds: string[]) => Promise<void>;
   permanentDeleteNote: (id: string) => Promise<void>;
   emptyTrash: () => Promise<void>;
   restoreNote: (id: string) => Promise<void>;
@@ -1305,6 +1307,42 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
       () => get().refreshPendingCount()
     );
     if (!ok) set({ isOnline: false } as Partial<StoreState>);
+    void cacheFolders(get().folders).catch(() => undefined);
+  },
+
+  async reorderFolders(parentId: string | null, orderedIds: string[]): Promise<void> {
+    const { mode, repository } = get();
+    const folders = get().folders;
+    // 只接受真实存在、同父级的文件夹，且必须是完整排列（少一个就忽略，避免半截顺序）
+    const siblings = folders.filter((f) => (f.parentId ?? null) === parentId);
+    const siblingIds = new Set(siblings.map((f) => f.id));
+    const ordered = orderedIds.filter((id) => siblingIds.has(id));
+    if (ordered.length !== siblingIds.size) return;
+    const rank = new Map(ordered.map((id, i) => [id, i]));
+    const changed: Array<{ id: string; sortOrder: number }> = [];
+    const next = folders.map((f) => {
+      if (!rank.has(f.id)) return f;
+      const sortOrder = rank.get(f.id) as number;
+      if (f.sortOrder === sortOrder) return f;
+      changed.push({ id: f.id, sortOrder });
+      return { ...f, sortOrder };
+    });
+    if (changed.length === 0) return;
+    set({ folders: next } as Partial<StoreState>);
+    if (mode === 'standalone' && repository) {
+      await repository.reorderFolders?.(ordered);
+      return;
+    }
+    for (const f of changed) {
+      const ok = await runOrEnqueue(
+        { method: 'PATCH', path: `/folders/${f.id}` },
+        async () => {
+          await api().patch(`/folders/${f.id}`, { sortOrder: f.sortOrder });
+        },
+        () => get().refreshPendingCount()
+      );
+      if (!ok) set({ isOnline: false } as Partial<StoreState>);
+    }
     void cacheFolders(get().folders).catch(() => undefined);
   },
 });

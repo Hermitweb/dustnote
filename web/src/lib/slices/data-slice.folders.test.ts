@@ -409,4 +409,49 @@ describe('data-slice folders + permanentDeleteNote', () => {
       expect(cacheNotesLocal).toHaveBeenCalled();
     });
   });
+
+  describe('reorderFolders', () => {
+    const mk = () => [
+      { id: 'f1', name: 'a', parentId: null, sortOrder: 0, depth: 1 } as never,
+      { id: 'f2', name: 'b', parentId: null, sortOrder: 1, depth: 1 } as never,
+    ];
+
+    it('online：只 PATCH sortOrder 变化的文件夹 + state 更新', async () => {
+      const { actions, state } = makeStore({ folders: mk() });
+      await actions.reorderFolders(null, ['f2', 'f1']);
+      expect(apiPatch).toHaveBeenCalledWith('/folders/f2', { sortOrder: 0 });
+      expect(apiPatch).toHaveBeenCalledWith('/folders/f1', { sortOrder: 1 });
+      expect(apiPatch).toHaveBeenCalledTimes(2);
+      expect(state.folders.find((f) => f.id === 'f1')!.sortOrder).toBe(1);
+      expect(state.folders.find((f) => f.id === 'f2')!.sortOrder).toBe(0);
+      expect(cacheFolders).toHaveBeenCalled();
+    });
+
+    it('顺序没变 → 不发任何请求', async () => {
+      const { actions } = makeStore({ folders: mk() });
+      await actions.reorderFolders(null, ['f1', 'f2']);
+      expect(apiPatch).not.toHaveBeenCalled();
+    });
+
+    it('缺项 / 含未知 id → 忽略（避免半截顺序）', async () => {
+      const { actions, state } = makeStore({ folders: mk() });
+      await actions.reorderFolders(null, ['f2']);
+      expect(apiPatch).not.toHaveBeenCalled();
+      expect(state.folders.find((f) => f.id === 'f2')!.sortOrder).toBe(1);
+      await actions.reorderFolders(null, ['f2', 'nope']);
+      expect(apiPatch).not.toHaveBeenCalled();
+    });
+
+    it('standalone：repository.reorderFolders + state 更新', async () => {
+      const repoReorder = vi.fn(async () => undefined);
+      const { actions, state } = makeStore({
+        mode: 'standalone',
+        repository: { reorderFolders: repoReorder } as unknown as DataRepository,
+        folders: mk(),
+      });
+      await actions.reorderFolders(null, ['f2', 'f1']);
+      expect(repoReorder).toHaveBeenCalledWith(['f2', 'f1']);
+      expect(state.folders.find((f) => f.id === 'f2')!.sortOrder).toBe(0);
+    });
+  });
 });

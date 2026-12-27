@@ -12,14 +12,18 @@ import { ConfirmDialog } from './ConfirmDialog';
 import JSZip from 'jszip';
 import { exportAsMarkdown, downloadBlob, parseNoteFile, detectFormat } from '../lib/io-client';
 import { restoreNoteImages } from '../lib/image-store';
-import { apiErrorCode, MAX_FOLDER_DEPTH } from '@dustnote/shared';
+import { apiErrorCode, MAX_FOLDER_DEPTH, type Folder, type NoteRow } from '@dustnote/shared';
 import { errorText } from '../lib/error-text';
 import { IconOrText } from './Icon';
+import { MoveDialog } from './MoveDialog';
 
 /** 右键菜单目标：文件夹或笔记叶子 */
 type CtxTarget =
   | { type: 'folder'; id: string; name: string; parentId: string | null; depth: number }
   | { type: 'note'; id: string; name: string; folderId: string | null };
+
+/** 侧栏排序：手动（拖拽）/ 名称 / 更新时间 / 笔记数 */
+type SidebarSort = 'manual' | 'name' | 'updated' | 'count';
 
 export function Sidebar() {
   const { t } = useTranslation();
@@ -36,6 +40,7 @@ export function Sidebar() {
   const deleteFolder = useStore((s) => s.deleteFolder);
   const renameFolder = useStore((s) => s.renameFolder);
   const moveFolder = useStore((s) => s.moveFolder);
+  const reorderFolders = useStore((s) => s.reorderFolders);
   const selectNote = useStore((s) => s.selectNote);
   const setViewMode = useStore((s) => s.setViewMode);
   const selectedTag = useStore((s) => s.selectedTag);
@@ -78,6 +83,52 @@ export function Sidebar() {
   };
   const dropRing = (key: string) =>
     dropTarget === key ? 'ring-2 ring-accent' : dragNoteId ? 'ring-1 ring-accent/25' : '';
+
+  /** 文件夹行：既接受笔记投放（移动笔记），也接受文件夹投放（手动排序，仅同父级） */
+  const folderRowDrop = (f: Folder) => {
+    const base = dropProps(f.id);
+    const sameParentFolderDrag = () => {
+      if (sidebarSort !== 'manual' || !dragFolderId || dragFolderId === f.id) return null;
+      const dragged = folders.find((x) => x.id === dragFolderId);
+      if (!dragged || (dragged.parentId ?? null) !== (f.parentId ?? null)) return null;
+      return dragged;
+    };
+    return {
+      ...base,
+      onDragOver: (e: DragEvent) => {
+        base.onDragOver(e);
+        if (sameParentFolderDrag()) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          if (dropTarget !== f.id) setDropTarget(f.id);
+        }
+      },
+      onDragLeave: () => {
+        base.onDragLeave();
+        if (dragFolderId) setDropTarget((cur) => (cur === f.id ? null : cur));
+      },
+      onDrop: (e: DragEvent) => {
+        if (sameParentFolderDrag()) {
+          e.preventDefault();
+          e.stopPropagation();
+          const parentId = f.parentId ?? null;
+          const ids = sortFolders(folders.filter((x) => (x.parentId ?? null) === parentId)).map(
+            (x) => x.id
+          );
+          const from = ids.indexOf(dragFolderId as string);
+          const to = ids.indexOf(f.id);
+          setDropTarget(null);
+          setDragFolderId(null);
+          if (from < 0 || to < 0) return;
+          ids.splice(from, 1);
+          ids.splice(to, 0, dragFolderId as string);
+          void reorderFolders(parentId, ids).then(() => toast.success(t('sidebar.moved_toast')));
+          return;
+        }
+        base.onDrop(e);
+      },
+    };
+  };
   const [newFolderName, setNewFolderName] = useState('');
   // 文件夹展开态（L1 → L2 子文件夹）+ 新建输入框上下文（顶层 / 子文件夹父级）
   const [folderExpanded, setFolderExpanded] = useState<Set<string>>(new Set());
@@ -152,20 +203,142 @@ export function Sidebar() {
       .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
   }, [notes, notesPlain]);
 
+  // ========== 侧栏排序（手动拖拽 / 名称 / 更新时间 / 笔记数） ==========
+  const [sidebarSort, setSidebarSort] = useState<SidebarSort>(() => {
+    const v = localStorage.getItem('dustnote_sidebar_sort');
+    return v === 'name' || v === 'updated' || v === 'count' ? v : 'manual';
+  });
+  const changeSidebarSort = (v: SidebarSort) => {
+    setSidebarSort(v);
+    localStorage.setItem('dustnote_sidebar_sort', v);
+  };
+  // 笔记的手动顺序只存本机（笔记没有 sortOrder 字段）；文件夹顺序写回服务端 sortOrder
+  const [noteOrder, setNoteOrder] = useState<Record<string, string[]>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('dustnote_sidebar_note_order') ?? '{}') as Record<
+        string,
+        string[]
+      >;
+    } catch {
+      return {};
+    }
+  });
+  const saveNoteOrder = (next: Record<string, string[]>) => {
+    setNoteOrder(next);
+    localStorage.setItem('dustnote_sidebar_note_order', JSON.stringify(next));
+  };
+  const [dragFolderId, setDragFolderId] = useState<string | null>(null);
+  const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+
+  /** 文件夹子树内未删除笔记的 id 集合（「按更新时间 / 按笔记数」排序用） */
+  const subtreeNoteIds = (folderId: string): Set<string> => {
+    const scope = new Set(collectFolderIds(folders, folderId));
+    const ids = new Set<string>();
+    for (const n of notes.values()) {
+      if (!n.deletedAt && n.folderId && scope.has(n.folderId)) ids.add(n.id);
+    }
+    return ids;
+  };
+  const folderLatest = (folderId: string): string => {
+    let max = '';
+    for (const id of subtreeNoteIds(folderId)) {
+      const at = notes.get(id)?.serverUpdatedAt ?? '';
+      if (at > max) max = at;
+    }
+    return max;
+  };
+  const sortFolders = (list: Folder[]): Folder[] => {
+    const arr = [...list];
+    if (sidebarSort === 'name') return arr.sort((a, b) => byName(a.name, b.name));
+    if (sidebarSort === 'updated') {
+      return arr.sort(
+        (a, b) => folderLatest(b.id).localeCompare(folderLatest(a.id)) || byName(a.name, b.name)
+      );
+    }
+    if (sidebarSort === 'count') {
+      return arr.sort(
+        (a, b) => subtreeNoteIds(b.id).size - subtreeNoteIds(a.id).size || byName(a.name, b.name)
+      );
+    }
+    return arr.sort(
+      (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.createdAt.localeCompare(b.createdAt)
+    );
+  };
+
   // ========== 文件夹层级（规范：3 层封顶） ==========
-  const childFolders = (pid: string) => folders.filter((f) => f.parentId === pid);
-  // 某文件夹的直接笔记（未删除），按更新时间倒序平铺（规范：文件高密度平铺）
-  const directNotes = (folderId: string) =>
-    Array.from(notes.values())
-      .filter((n) => !n.deletedAt && n.folderId === folderId)
-      .sort((a, b) => b.serverUpdatedAt.localeCompare(a.serverUpdatedAt));
+  const childFolders = (pid: string) => sortFolders(folders.filter((f) => f.parentId === pid));
+  // 某文件夹的直接笔记（未删除）；顺序跟随侧栏排序（规范：文件高密度平铺）
+  const directNotes = (folderId: string) => {
+    const list = Array.from(notes.values()).filter((n) => !n.deletedAt && n.folderId === folderId);
+    const titleOf = (id: string) => notesPlain.get(id)?.title ?? '';
+    const wordsOf = (id: string) => notesPlain.get(id)?.content.length ?? 0;
+    if (sidebarSort === 'name') return list.sort((a, b) => byName(titleOf(a.id), titleOf(b.id)));
+    if (sidebarSort === 'count') {
+      return list.sort(
+        (a, b) =>
+          wordsOf(b.id) - wordsOf(a.id) || b.serverUpdatedAt.localeCompare(a.serverUpdatedAt)
+      );
+    }
+    if (sidebarSort === 'updated') {
+      return list.sort((a, b) => b.serverUpdatedAt.localeCompare(a.serverUpdatedAt));
+    }
+    // 手动：本机拖拽顺序优先，其余按更新时间倒序
+    const rank = new Map((noteOrder[folderId] ?? []).map((id, i) => [id, i]));
+    return list.sort((a, b) => {
+      const ra = rank.get(a.id);
+      const rb = rank.get(b.id);
+      if (ra !== undefined && rb !== undefined) return ra - rb;
+      if (ra !== undefined) return -1;
+      if (rb !== undefined) return 1;
+      return b.serverUpdatedAt.localeCompare(a.serverUpdatedAt);
+    });
+  };
+
+  /** 笔记叶子：手动排序模式下可拖拽（同文件夹内重排；拖到别的文件夹的笔记上 = 移动过去） */
+  const noteLeafDrag = (n: NoteRow, folderId: string) => ({
+    draggable: sidebarSort === 'manual',
+    onDragStart: (e: DragEvent) => {
+      if (sidebarSort !== 'manual') return;
+      e.dataTransfer.setData('text/dustnote-note', n.id);
+      e.dataTransfer.effectAllowed = 'move';
+      setDragNoteId(n.id);
+    },
+    onDragEnd: () => setDragNoteId(null),
+    onDragOver: (e: DragEvent) => {
+      if (!dragNoteId || dragNoteId === n.id) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = 'move';
+    },
+    onDrop: (e: DragEvent) => {
+      if (!dragNoteId || dragNoteId === n.id) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const dragged = notes.get(dragNoteId);
+      const movingId = dragNoteId;
+      setDragNoteId(null);
+      if (!dragged) return;
+      if ((dragged.folderId ?? null) !== folderId) {
+        void moveNote(movingId, folderId).then(() => toast.success(t('sidebar.moved_toast')));
+        return;
+      }
+      const ids = directNotes(folderId).map((x) => x.id);
+      const from = ids.indexOf(movingId);
+      const to = ids.indexOf(n.id);
+      if (from < 0 || to < 0) return;
+      ids.splice(from, 1);
+      ids.splice(to, 0, movingId);
+      saveNoteOrder({ ...noteOrder, [folderId]: ids });
+    },
+  });
+
   // 树内笔记叶子：展开文件夹时直接平铺该夹笔记——两栏改造一度把笔记只留在
   // 右侧列表，用户明确要求恢复"展开即见笔记"（2026-10-07）
   const selectedNoteId = useStore((s) => s.selectedNoteId);
-  const renderNoteLeaf = (n: { id: string; isPinned?: boolean }, indent: string) => {
+  const renderNoteLeaf = (n: NoteRow, indent: string) => {
     const plain = notesPlain.get(n.id);
     const active = selectedNoteId === n.id;
-    const note = notes.get(n.id);
+    const folderId = n.folderId ?? '';
     return (
       <button
         key={n.id}
@@ -175,12 +348,13 @@ export function Sidebar() {
             type: 'note',
             id: n.id,
             name: plain?.title ?? '',
-            folderId: note?.folderId ?? null,
+            folderId: n.folderId ?? null,
           })
         }
+        {...noteLeafDrag(n, folderId)}
         aria-label={plain?.title}
         data-rail-label={plain?.title}
-        className={`flex h-7 min-w-0 items-center gap-1.5 rounded text-left text-sm transition-colors ${indent} ${
+        className={`flex h-7 w-full min-w-0 items-center gap-1.5 rounded text-left text-sm transition-colors ${indent} ${
           active
             ? 'bg-accent-soft/40 font-medium text-accent-text '
             : 'text-surface-fg hover:bg-surface-bg'
@@ -200,7 +374,7 @@ export function Sidebar() {
     );
   };
   // 顶层文件夹（用户自建，无预设分支）
-  const topFolders = folders.filter((f) => !f.parentId);
+  const topFolders = sortFolders(folders.filter((f) => !f.parentId));
   // 右键菜单
   const openCtxMenu = (e: React.MouseEvent, target: CtxTarget) => {
     e.preventDefault();
@@ -505,23 +679,37 @@ export function Sidebar() {
               用户反馈：收藏视图不要显示多余文件夹） */}
           {showFolderTree && (
             <div className="group/folders mt-4">
-              <div className="rail-center mb-1 flex items-center justify-between px-2">
+              <div className="rail-center mb-1 flex items-center justify-between gap-1 px-2">
                 <span className="rail-label text-2xs font-semibold uppercase tracking-[0.07em] text-text-secondary">
                   {t('sidebar.folders')}
                 </span>
                 {/* 分组操作默认不占视觉重量：hover 或键盘聚焦时才出现（§2.1） */}
-                <button
-                  onClick={() => {
-                    setNewFolderName('');
-                    setNewSubParent(null);
-                    setShowNewFolder(true);
-                  }}
-                  className="rounded p-0.5 text-text-tertiary opacity-0 transition-opacity hover:text-accent-text focus-visible:opacity-100 group-hover/folders:opacity-100"
-                  aria-label={t('sidebar.add_folder')}
-                  data-rail-label={t('sidebar.add_folder')}
-                >
-                  <Icon name="add" size={14} />
-                </button>
+                <div className="flex items-center gap-1">
+                  <select
+                    value={sidebarSort}
+                    onChange={(e) => changeSidebarSort(e.target.value as SidebarSort)}
+                    aria-label={t('sidebar.sort_label')}
+                    title={t('sidebar.sort_label')}
+                    className="rail-hide-mini rounded border border-surface-border bg-surface-bg px-1 py-0.5 text-2xs text-text-secondary"
+                  >
+                    <option value="manual">{t('sidebar.sort_manual')}</option>
+                    <option value="name">{t('sidebar.sort_name')}</option>
+                    <option value="updated">{t('sidebar.sort_updated')}</option>
+                    <option value="count">{t('sidebar.sort_count')}</option>
+                  </select>
+                  <button
+                    onClick={() => {
+                      setNewFolderName('');
+                      setNewSubParent(null);
+                      setShowNewFolder(true);
+                    }}
+                    className="rounded p-0.5 text-text-tertiary opacity-0 transition-opacity hover:text-accent-text focus-visible:opacity-100 group-hover/folders:opacity-100"
+                    aria-label={t('sidebar.add_folder')}
+                    data-rail-label={t('sidebar.add_folder')}
+                  >
+                    <Icon name="add" size={14} />
+                  </button>
+                </div>
               </div>
 
               {/* 新建顶层文件夹输入框 */}
@@ -566,7 +754,15 @@ export function Sidebar() {
                 return (
                   <div key={f.id}>
                     <div
-                      {...dropProps(f.id)}
+                      {...folderRowDrop(f)}
+                      draggable={sidebarSort === 'manual'}
+                      onDragStart={(e) => {
+                        if (sidebarSort !== 'manual') return;
+                        setDragFolderId(f.id);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/dustnote-folder', f.id);
+                      }}
+                      onDragEnd={() => setDragFolderId(null)}
                       className={`group/row flex h-7 items-center rounded transition-colors ${
                         isActive ? 'bg-accent-soft/40 ' : 'hover:bg-surface-bg'
                       } ${dropRing(f.id)}`}
@@ -675,7 +871,15 @@ export function Sidebar() {
                           return (
                             <div key={c.id}>
                               <div
-                                {...dropProps(c.id)}
+                                {...folderRowDrop(c)}
+                                draggable={sidebarSort === 'manual'}
+                                onDragStart={(e) => {
+                                  if (sidebarSort !== 'manual') return;
+                                  setDragFolderId(c.id);
+                                  e.dataTransfer.effectAllowed = 'move';
+                                  e.dataTransfer.setData('text/dustnote-folder', c.id);
+                                }}
+                                onDragEnd={() => setDragFolderId(null)}
                                 className={`group/row flex h-7 items-center rounded pl-[19px] transition-colors hover:bg-surface-bg ${dropRing(c.id)}`}
                               >
                                 {subNotes.length > 0 && (
@@ -957,8 +1161,6 @@ export function Sidebar() {
           )}
         </div>
 
-        {showTemplatePicker && <TemplatePicker onClose={() => setShowTemplatePicker(false)} />}
-
         {/* 文件夹删除确认弹窗（H8） */}
         {folderDeleteConfirm && (
           <ConfirmDialog
@@ -1006,6 +1208,11 @@ export function Sidebar() {
           className="absolute inset-y-0 right-0 z-10 hidden w-1.5 cursor-col-resize touch-none border-0 bg-transparent p-0 hover:bg-accent-soft/60 lg:block"
         />
       </aside>
+
+      {/* 模板弹窗：必须在 </aside> 之外——侧栏是 glass-1（backdrop-filter），
+          会把 fixed 后代关进侧栏自己的包含块里（面板被压缩在左侧） */}
+      {showTemplatePicker && <TemplatePicker onClose={() => setShowTemplatePicker(false)} />}
+
       <RailLabelTip root={railRef} />
 
       {/* 右键菜单 */}
@@ -1192,43 +1399,14 @@ export function Sidebar() {
 
       {/* 移动对话框 */}
       {moveTarget && (
-        <div
-          className="fixed inset-0 z-nested flex items-center justify-center scrim p-4 backdrop-blur-[2px] sm:p-6"
-          onClick={() => setMoveTarget(null)}
-        >
-          <div
-            className="w-full max-w-sm rounded-xl bg-surface-card p-4 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="mb-3 text-sm font-semibold text-surface-fg">{t('sidebar.ctx.move')}</h3>
-            <div className="max-h-64 space-y-1 overflow-y-auto">
-              {/* 「未分类(null)」选项已移除（H7/B2）：移到 null 的笔记会从
-                  文件夹树消失,仅搜索可达——等同数据丢失 */}
-              {folders
-                .filter((f) => f.id !== moveTarget.id)
-                .map((f) => (
-                  <button
-                    key={f.id}
-                    onClick={() => void doMoveTarget(f.id)}
-                    className="block w-full truncate rounded px-3 py-2 text-left text-sm text-surface-fg hover:bg-surface-bg"
-                  >
-                    <span className="flex-none">
-                      {f.icon ?? (
-                        <Icon name="folder" size={14} className="inline text-text-tertiary" />
-                      )}
-                    </span>{' '}
-                    {f.name}
-                  </button>
-                ))}
-            </div>
-            <button
-              onClick={() => setMoveTarget(null)}
-              className="mt-3 w-full rounded-lg border border-surface-border px-3 py-2 text-sm text-surface-fg hover:bg-surface-bg"
-            >
-              {t('common.cancel')}
-            </button>
-          </div>
-        </div>
+        <MoveDialog
+          title={t('sidebar.ctx.move')}
+          folders={folders}
+          currentFolderId={moveTarget.type === 'note' ? moveTarget.folderId : moveTarget.parentId}
+          movingFolderId={moveTarget.type === 'folder' ? moveTarget.id : null}
+          onMove={(id) => void doMoveTarget(id)}
+          onCancel={() => setMoveTarget(null)}
+        />
       )}
 
       {/* 导入文件选择器 */}

@@ -187,6 +187,9 @@ const resources = {
         sort_updated: '时间',
         sort_title: '标题',
         sort_words: '字数',
+        sort_manual: '手动（拖拽）',
+        sort_name: '名称',
+        sort_count: '笔记数',
         batch: {
           move: '移动',
           tag: '打标签',
@@ -513,6 +516,13 @@ const resources = {
         untitled: '未命名笔记',
         not_unlocked: '未解锁',
         image: '图片',
+      },
+      move: {
+        search_placeholder: '搜索文件夹…',
+        current: '当前位置',
+        confirm: '移动到这里',
+        empty: '还没有文件夹，先新建一个',
+        no_match: '没有匹配的文件夹',
       },
       import_export: {
         title: '导入 / 导出',
@@ -1212,6 +1222,9 @@ const resources = {
         sort_updated: 'Time',
         sort_title: 'Title',
         sort_words: 'Words',
+        sort_manual: 'Manual (drag)',
+        sort_name: 'Name',
+        sort_count: 'Notes',
         batch: {
           move: 'Move',
           tag: 'Tag',
@@ -1547,6 +1560,13 @@ const resources = {
         untitled: 'Untitled note',
         not_unlocked: 'Not unlocked',
         image: 'Image',
+      },
+      move: {
+        search_placeholder: 'Search folders…',
+        current: 'Current',
+        confirm: 'Move here',
+        empty: 'No folders yet — create one first',
+        no_match: 'No matching folder',
       },
       import_export: {
         title: 'Import / Export',

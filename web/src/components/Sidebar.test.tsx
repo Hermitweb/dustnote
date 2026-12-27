@@ -49,6 +49,7 @@ const H = vi.hoisted(() => ({
     deleteNote: vi.fn(),
     updateNote: vi.fn(),
     moveNote: vi.fn(),
+    reorderFolders: vi.fn(async () => undefined),
     searchFocusToken: 0,
     dragNoteId: null,
     setDragNoteId: vi.fn(),
@@ -197,6 +198,159 @@ describe('Sidebar', () => {
       },
       { timeout: 4000, interval: 20 }
     );
+    unmount();
+  });
+
+  it('排序：按名称时文件夹按名称排列（不受 sortOrder 影响）', async () => {
+    localStorage.setItem('dustnote_sidebar_sort', 'name');
+    H.storeState.folders = [
+      {
+        id: 'f2',
+        name: 'Beta',
+        children: [],
+        sortOrder: 0,
+        parentId: null,
+        createdAt: '2026-01-01',
+      },
+      {
+        id: 'f1',
+        name: 'Alpha',
+        children: [],
+        sortOrder: 1,
+        parentId: null,
+        createdAt: '2026-01-01',
+      },
+    ];
+    const { unmount, container } = render(<Sidebar />);
+    await vi.waitFor(() => expect(container.textContent).toContain('Alpha'), {
+      timeout: 4000,
+      interval: 20,
+    });
+    const text = container.textContent ?? '';
+    expect(text.indexOf('Alpha')).toBeLessThan(text.indexOf('Beta'));
+    localStorage.removeItem('dustnote_sidebar_sort');
+    unmount();
+  });
+
+  it('拖拽文件夹：同父级拖到另一行上触发 reorderFolders', async () => {
+    H.storeState.folders = [
+      {
+        id: 'f1',
+        name: 'Alpha',
+        children: [],
+        sortOrder: 0,
+        parentId: null,
+        createdAt: '2026-01-01',
+      },
+      {
+        id: 'f2',
+        name: 'Beta',
+        children: [],
+        sortOrder: 1,
+        parentId: null,
+        createdAt: '2026-01-01',
+      },
+    ];
+    H.storeState.reorderFolders = vi.fn(async () => undefined);
+    const { unmount, container } = render(<Sidebar />);
+    await vi.waitFor(() => expect(container.textContent).toContain('Alpha'), {
+      timeout: 4000,
+      interval: 20,
+    });
+    const rowOf = (name: string) =>
+      container.querySelector(`button[aria-label="${name}"]`)?.parentElement as HTMLElement;
+    const dt = { setData: vi.fn(), getData: () => 'f2', effectAllowed: '', dropEffect: '' };
+    act(() => {
+      const ev = new Event('dragstart', { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'dataTransfer', { value: dt });
+      rowOf('Beta').dispatchEvent(ev);
+    });
+    act(() => {
+      const ev = new Event('drop', { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'dataTransfer', { value: dt });
+      rowOf('Alpha').dispatchEvent(ev);
+    });
+    await vi.waitFor(() =>
+      expect(H.storeState.reorderFolders).toHaveBeenCalledWith(null, ['f2', 'f1'])
+    );
+    unmount();
+  });
+
+  it('拖拽笔记：同文件夹内重排写入本机顺序', async () => {
+    H.storeState.folders = [
+      {
+        id: 'f1',
+        name: '工作',
+        children: [],
+        sortOrder: 0,
+        parentId: null,
+        createdAt: '2026-01-01',
+      },
+    ];
+    H.storeState.notes = new Map([
+      [
+        'n1',
+        {
+          id: 'n1',
+          folderId: 'f1',
+          deletedAt: null,
+          isPinned: false,
+          isFavorite: false,
+          serverUpdatedAt: '2026-01-02T00:00:00.000Z',
+        },
+      ],
+      [
+        'n2',
+        {
+          id: 'n2',
+          folderId: 'f1',
+          deletedAt: null,
+          isPinned: false,
+          isFavorite: false,
+          serverUpdatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    ]);
+    H.storeState.notesPlain = new Map([
+      ['n1', { id: 'n1', title: '第一篇', content: '', tags: [] }],
+      ['n2', { id: 'n2', title: '第二篇', content: '', tags: [] }],
+    ]);
+    localStorage.removeItem('dustnote_sidebar_note_order');
+    // 拖拽中的笔记 id 由 store 提供；mock 的 setDragNoteId 不会触发重渲染，
+    // 直接预置在状态里，让组件闭包读到它
+    H.storeState.dragNoteId = 'n2';
+    H.storeState.setDragNoteId = vi.fn();
+    const { unmount, container } = render(<Sidebar />);
+    await vi.waitFor(() => expect(container.textContent).toContain('工作'), {
+      timeout: 4000,
+      interval: 20,
+    });
+    act(() => {
+      const folderBtn = container.querySelector<HTMLButtonElement>('button[aria-label="工作"]');
+      folderBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await vi.waitFor(
+      () => expect(container.querySelector('button[aria-label="第二篇"]')).toBeTruthy(),
+      { timeout: 4000, interval: 20 }
+    );
+    const leaf = (name: string) =>
+      container.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`) as HTMLElement;
+    const dt = { setData: vi.fn(), getData: () => 'n2', effectAllowed: '', dropEffect: '' };
+    act(() => {
+      const ev = new Event('dragstart', { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'dataTransfer', { value: dt });
+      leaf('第二篇').dispatchEvent(ev);
+    });
+    act(() => {
+      const ev = new Event('drop', { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'dataTransfer', { value: dt });
+      leaf('第一篇').dispatchEvent(ev);
+    });
+    await vi.waitFor(() => {
+      const saved = JSON.parse(localStorage.getItem('dustnote_sidebar_note_order') ?? '{}');
+      expect(saved.f1).toEqual(['n2', 'n1']);
+    });
+    localStorage.removeItem('dustnote_sidebar_note_order');
     unmount();
   });
 

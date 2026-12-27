@@ -36,6 +36,8 @@ const FolderSchema = z.object({
   parentId: z.string().nullable().optional(),
   icon: z.string().max(16).nullish(),
   branch: BranchSchema,
+  // 排序权重：侧栏「手动排序」拖拽后由客户端回写（越小越靠前）
+  sortOrder: z.number().int().min(0).max(1_000_000).optional(),
 });
 
 // 最大嵌套深度由 shared 单一真相源提供（四端共用），此处 re-export 保持既有导入路径
@@ -195,6 +197,10 @@ export function updateFolder(req: Request, res: Response): void {
   if (parsed.data.icon !== undefined) {
     updates.push('icon = ?');
     params.push(parsed.data.icon);
+  }
+  if (parsed.data.sortOrder !== undefined) {
+    updates.push('sort_order = ?');
+    params.push(parsed.data.sortOrder);
   }
 
   // 父文件夹变更：重校验深度 + 继承分支 + 防环
