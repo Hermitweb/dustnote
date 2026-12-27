@@ -16,16 +16,16 @@ const HASH = `sha256:${'a'.repeat(64)}`;
 
 function manifestWith(bundle: unknown): UpdateManifest {
   return {
-    serverVersion: '2.5.54',
+    serverVersion: '2.99.0',
     channel: 'stable',
     latest: {
-      version: '2.5.54',
+      version: '2.99.0',
       releaseDate: '2026-12-27T00:00:00.000Z',
       mandatory: false,
       artifacts: {
         android: {
           apk: {
-            url: 'https://napi.example.com/downloads/DustNote_2.5.54_android.apk',
+            url: 'https://napi.example.com/downloads/DustNote_2.99.0_android.apk',
             hash: HASH,
             size: 1,
           },
@@ -34,7 +34,7 @@ function manifestWith(bundle: unknown): UpdateManifest {
       },
     },
     minClientVersion: '2.0.2',
-    recommendedClientVersion: '2.5.54',
+    recommendedClientVersion: '2.99.0',
     forceUpdateVersion: null,
   } as UpdateManifest;
 }
@@ -66,7 +66,7 @@ describe('Android 热更新包条目', () => {
     const parsed = UpdateManifestSchema.parse(manifestWith(unsigned));
     expect(parsed.latest.artifacts.android?.bundle).toBeUndefined();
     expect(parsed.latest.artifacts.android?.apk).toBeDefined();
-    expect(parsed.latest.version).toBe('2.5.54');
+    expect(parsed.latest.version).toBe('2.99.0');
   });
 
   it('算法名不认识的 bundle 被丢弃', () => {
@@ -87,7 +87,7 @@ describe('Android 热更新包条目', () => {
     const fetcher = (async () =>
       new Response(JSON.stringify(manifestWith(validBundle)), { status: 200 })) as typeof fetch;
     const r = await checkForUpdate({
-      currentVersion: '2.5.54',
+      currentVersion: '2.99.0',
       platform: 'android',
       channel: 'stable',
       deviceId: 'device-1',

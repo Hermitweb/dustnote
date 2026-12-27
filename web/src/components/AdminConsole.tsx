@@ -1408,7 +1408,7 @@ function ConfigTab({ token, apiBase }: { token: string; apiBase: string }) {
             <input
               value={policyForm.recommended}
               onChange={(e) => setPolicyForm((p) => ({ ...p, recommended: e.target.value }))}
-              placeholder="2.5.54"
+              placeholder="2.5.55"
               className="w-full rounded-lg border border-surface-border bg-surface-bg px-3 py-2 text-sm text-surface-fg focus:border-accent"
             />
           </label>

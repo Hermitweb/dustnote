@@ -80,7 +80,7 @@ if (Test-Path ".env") {
     Info "生成 .env 配置…"
     # 兜底值：优先读部署包根的 package.json（下方动态获取），失败才用此兜底。
     # 修复历史：此前硬编码 2.5.34 已陈旧，包内无 package.json 时会静默落陈旧兜底。
-    $Version = "2.5.54"
+    $Version = "2.5.55"
     if (Test-Path "package.json") {
         try {
             $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json

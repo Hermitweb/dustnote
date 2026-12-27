@@ -17,7 +17,7 @@ import type { Database as DatabaseType } from 'better-sqlite3';
 const state = vi.hoisted(() => ({
   db: null as unknown,
   env: {
-    serverVersion: '2.5.54',
+    serverVersion: '2.99.0',
     webOrigin: 'https://example.com',
     androidOtaEnabled: true,
   },

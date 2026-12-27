@@ -14,7 +14,7 @@ import type { Database as DatabaseType } from 'better-sqlite3';
 
 const { envState, mocks } = vi.hoisted(() => ({
   envState: {
-    serverVersion: '2.5.54-test',
+    serverVersion: '2.99.0-test',
     nodeEnv: 'test',
     dbPath: ':memory:',
     backupDir: '/tmp/dustnote-admin-test-backups',
@@ -70,7 +70,7 @@ const { envState, mocks } = vi.hoisted(() => ({
     getUpdatePolicy: vi.fn(() => ({
       forceUpdateVersion: null,
       minClientVersion: '2.0.2',
-      recommendedClientVersion: '2.5.54',
+      recommendedClientVersion: '2.99.0',
       eolDateForV0: null,
       sources: {
         forceUpdateVersion: 'env' as const,
@@ -81,7 +81,7 @@ const { envState, mocks } = vi.hoisted(() => ({
     setUpdatePolicy: vi.fn((_patch: Record<string, unknown>) => ({
       forceUpdateVersion: '2.5.0',
       minClientVersion: '2.0.2',
-      recommendedClientVersion: '2.5.54',
+      recommendedClientVersion: '2.99.0',
       eolDateForV0: null,
       sources: {
         forceUpdateVersion: 'db' as const,
@@ -551,7 +551,7 @@ describe('维护与规范地址', () => {
   it('诊断清空并审计', async () => {
     testDb
       .prepare(
-        `INSERT INTO diagnostics (kind, message, platform, client_version) VALUES ('error','boom','web','2.5.54')`
+        `INSERT INTO diagnostics (kind, message, platform, client_version) VALUES ('error','boom','web','2.99.0')`
       )
       .run();
     const res = await request(app())

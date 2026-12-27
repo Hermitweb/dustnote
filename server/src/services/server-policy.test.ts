@@ -13,7 +13,7 @@ const { envState, getDbMock } = vi.hoisted(() => ({
     forceUpdateVersion: null as string | null,
     minClientVersion: '2.0.0',
     recommendedClientVersion: '2.5.0',
-    serverVersion: '2.5.54',
+    serverVersion: '2.99.0',
     eolDateForV0: '2027-01-01',
   },
   getDbMock: vi.fn(),

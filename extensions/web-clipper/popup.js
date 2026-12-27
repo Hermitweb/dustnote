@@ -25,7 +25,7 @@ import {
 } from './crypto.js';
 
 /** 客户端版本：服务端 version-check 会拿它比 minClientVersion，随发版 bump */
-const CLIENT_VERSION = '2.5.54';
+const CLIENT_VERSION = '2.5.55';
 const CLIENT_PLATFORM = 'web';
 const CLIENT_CHANNEL = 'stable';
 const DEVICE_NAME = 'DustNote Web Clipper';

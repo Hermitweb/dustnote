@@ -65,6 +65,12 @@ const VERSION_FILES = [
   // 剪藏扩展的 X-Client-Version：服务端 version-check 会拿它比 minClientVersion，
   // 不随发版刷新会让扩展在抬高 min 后被 410 拦下（SEC-R05 落地时收编）
   'extensions/web-clipper/popup.js',
+  // 下面三处是 2.5.55 发版时自检拦出来的漏网位点：GHCR 编排的默认值（没随
+  // docker-compose.yml 一起进清单）、1Panel 部署示例块、管理台版本政策的 placeholder。
+  // 都随发版刷新，否则用户照着示例填的仍是上一个版本。
+  'docker-compose.ghcr.yml',
+  'deploy/README.md',
+  'web/src/components/AdminConsole.tsx',
 ];
 
 // 不变量（把 v2.5.47 那次"发版把状态页刷成假绿"固化成会响的断言）：
@@ -271,6 +277,13 @@ const RESIDUAL_ALLOW = [
    */
   'docs/audit-report-2026-10-07.md', // 审计基线叙事（标题即版本）
   'server/src/app.test.ts', // X-Client-Version 测试常量
+  /*
+   * 2026-12-27（v2.5.55 bump 实战）新增：同样是「那次事故/那次发布」的叙述，
+   * 不是在声明当前版本——跟着 bump 改会让历史说谎。
+   */
+  '.github/workflows/docker-image.yml', // 注释：补推 v2.5.54 镜像的实例
+  'client-core/src/offline-queue.ts', // 注释：容量上限「v2.5.54 新增」
+  'scripts/node-compat.sh', // 头注释：Node 双版本兼容 runner「v2.5.54 新增」
 ];
 if (!dryRun) {
   // execFileSync + 参数数组：命令内容不再经过 shell，OLD 也就无从"越狱"

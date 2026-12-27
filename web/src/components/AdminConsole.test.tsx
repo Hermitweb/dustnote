@@ -41,7 +41,7 @@ const m = vi.hoisted(() => {
     saveAdminToken: vi.fn(),
     clearAdminToken: vi.fn(),
     overview: {
-      version: '2.5.54',
+      version: '2.99.0',
       nodeEnv: 'production',
       uptimeSeconds: 3600,
       dbSizeBytes: 2048,
@@ -121,7 +121,7 @@ const m = vi.hoisted(() => {
         message: 'boom',
         stack: null,
         platform: 'web',
-        client_version: '2.5.54',
+        client_version: '2.99.0',
         device_model: null,
         os_version: null,
         created_at: '2026-01-01T00:00:00.000Z',
@@ -201,7 +201,7 @@ function routeGet(): void {
       return {
         forceUpdateVersion: null,
         minClientVersion: '2.0.2',
-        recommendedClientVersion: '2.5.54',
+        recommendedClientVersion: '2.99.0',
         eolDateForV0: null,
         sources: {
           forceUpdateVersion: 'env' as const,
@@ -271,7 +271,7 @@ describe('AdminConsole', () => {
     for (const k of ['overview', 'backups', 'users', 'shares', 'audit', 'diagnostics', 'config']) {
       expect(r.queryByText(`admin.ops_tab_${k}`)).toBeTruthy();
     }
-    expect(r.queryByText('2.5.54')).toBeTruthy();
+    expect(r.queryByText('2.99.0')).toBeTruthy();
   });
 
   it('概览页：查看运行指标 → 拉取 /metrics 纯文本并展示', async () => {
@@ -406,7 +406,7 @@ describe('AdminConsole', () => {
       expect(m.post).toHaveBeenCalledWith('/config/update-policy', {
         forceUpdateVersion: '2.5.0',
         minClientVersion: '2.0.2',
-        recommendedClientVersion: '2.5.54',
+        recommendedClientVersion: '2.99.0',
       })
     );
   });

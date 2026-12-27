@@ -4,6 +4,40 @@
 
 ## [Unreleased]
 
+## [2.5.55] - 2026-12-27
+
+### 新增
+
+- **Android 热更新（JS OTA，自研）**：只改 JS 的更新不必重装 APK。更新清单新增
+  `artifacts.android.bundle`（hash / size / version / runtimeVersion / 签名），设备启动时由原生层
+  下载 → sha256 → Hermes 字节码头校验 → ECDSA P-256 验签 → 安装为 pending，JS 根组件挂载后
+  `markReady` 转正；连续 3 次启动失败自动回滚到内置包。原生指纹（RN 版本、带原生代码的依赖、
+  `android/` 目录）门控：原生变了旧包作废。管理台「配置 → Android 热更新」可一键停发。
+  发版顺带产出签名包并校验其与 APK 指纹一致，另可按需构建（`android-ota.yml`）。
+- **网页剪藏扩展落地端到端加密（SEC-R05）**：`crypto.js` 是 `shared/src/crypto.ts` 的 WebCrypto
+  移植（PBKDF2 / HKDF-SHA256 / AES-GCM-256 与信封，AAD 绑定 `noteId||userId`），主密码与
+  masterKey 不落 storage；只走 https（本地回环除外），按需申请服务器 origin 的主机权限；
+  Argon2id 与 TOTP 账号显式提示不支持。固定向量 13 条 + 与 `@dustnote/shared` 的随机交叉验证 10 条。
+- **四端字体与密度统一（Manrope 随包自托管）**：`shared/src/typography.ts` 成为唯一事实源；
+  字体收敛为 system / manrope（霞鹜文楷全端移除），Manrope（SIL OFL 1.1）随包发布；密度三档
+  同时改字号、行高与间距。移动端补上字体 / 密度设置项与 `Text` / `TextInput` 包装层，
+  小程序每条 rpx 声明接入 `--mn-density`，`ui:check` 新增接线扫描，e2e 用真浏览器量计算样式。
+- **管理台版本政策运行期覆盖**：强制升级线 / 最低支持版本 / 推荐版本可在管理台直接改
+  （`server_config` > env），保存即生效、不用重启；运维手册补「服务端运维管理台」章节。
+
+### 修复与工程化
+
+- **剪藏扩展清单缺权限声明**：`popup.js` 调用 `chrome.permissions.request`，但清单既没有
+  `"permissions"` 也没有 `optional_host_permissions`，解锁会直接失败。已补齐并写明边界。
+- **部署引导地址不再写进源码**：小程序源码曾回落一个运营实例域名，自托管构建漏注入
+  `DUSTNOTE_DEPLOY_URL` 时会把用户引到别人的服务器；改为空回落，发布工作流显式注入，
+  新增 `deploy:check` 守卫。
+- **esbuild 包装跨平台修复**：Windows 上 esbuild 临时文件会被实时防护锁定，改为把二进制放系统
+  临时目录；POSIX 上按参数数组 `spawn`（原实现拼命令行会 ENOENT），补测试。
+- **门禁与版本位点**：CI 接入 `test:extensions` / `deploy:check`；bump 清单收编
+  `docker-compose.ghcr.yml` 默认值、1Panel 部署示例与管理台 placeholder；测试夹具改用与仓库
+  版本解耦的假版本；重新生成 `THIRD_PARTY_NOTICES.md`。
+
 ### 修复
 
 - **视图层硬编码中文清零（R7-1）**：界面文案全部走词典 key，四端（web / desktop /

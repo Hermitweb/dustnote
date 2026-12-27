@@ -28,7 +28,7 @@ function put(rel: string, content: string | Buffer) {
 function scaffold() {
   put(
     'android/app/build.gradle',
-    'android {\n  defaultConfig {\n    versionCode 74\n    versionName "2.5.54"\n  }\n}\n'
+    'android {\n  defaultConfig {\n    versionCode 7\n    versionName "2.99.0"\n  }\n}\n'
   );
   put('android/app/src/main/AndroidManifest.xml', '<manifest package="com.dustnote" />\n');
   put(
@@ -71,7 +71,7 @@ describe('归一化', () => {
   });
 
   it('版本号 bump 不算原生变动', () => {
-    expect(normalizeGradle('versionCode 74\nversionName "2.5.54"')).toBe(
+    expect(normalizeGradle('versionCode 7\nversionName "2.99.0"')).toBe(
       'versionCode <n>\nversionName "<v>"'
     );
   });
@@ -110,7 +110,7 @@ describe('指纹稳定性', () => {
     const before = fp();
     put(
       'android/app/build.gradle',
-      'android {\n  defaultConfig {\n    versionCode 75\n    versionName "2.5.55"\n  }\n}\n'
+      'android {\n  defaultConfig {\n    versionCode 8\n    versionName "2.99.1"\n  }\n}\n'
     );
     expect(fp()).toBe(before);
   });
@@ -128,7 +128,7 @@ describe('指纹稳定性', () => {
     const before = fp();
     put(
       'android/app/build.gradle',
-      'android {\r\n  defaultConfig {\r\n    versionCode 74\r\n    versionName "2.5.54"\r\n  }\r\n}\r\n'
+      'android {\r\n  defaultConfig {\r\n    versionCode 7\r\n    versionName "2.99.0"\r\n  }\r\n}\r\n'
     );
     put('android/app/src/main/AndroidManifest.xml', '<manifest package="com.dustnote" />\r\n');
     expect(fp()).toBe(before);

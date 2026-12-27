@@ -224,15 +224,15 @@ describe('checkAndApplyOta', () => {
 
 describe('debug 清单入口（原生守门：只有 debug 包导出清单地址）', () => {
   const manifest = (b: AndroidOtaBundle | undefined) => ({
-    serverVersion: '2.5.54',
+    serverVersion: '2.99.0',
     channel: 'stable',
     latest: {
-      version: '2.5.54',
+      version: '2.99.0',
       releaseDate: '2026-12-27T00:00:00.000Z',
       artifacts: { android: { bundle: b } },
     },
     minClientVersion: '2.0.2',
-    recommendedClientVersion: '2.5.54',
+    recommendedClientVersion: '2.99.0',
     forceUpdateVersion: null,
   });
 
