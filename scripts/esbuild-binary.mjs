@@ -50,12 +50,21 @@ if (!cmd) {
 // Windows 下 vite 是 .cmd shim，必须借 shell 才能起；但 Node 对
 // 「shell: true + args」会告 DEP0190（参数不转义）。这里改成手工拼命令行，
 // 对含空格的参数加引号，既保留 shim 解析又不触发弃用。
+// POSIX 上没有 shim，且不能把整条命令行交给 spawn：shell: false 时命令名会变成
+// "vite build" 而 ENOENT（CI 实测）。按参数数组原样起。
 const quote = (s) => (/\s/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s);
-const cmdline = [cmd, ...args].map(quote).join(' ');
-const child = spawn(cmdline, {
-  stdio: 'inherit',
-  env: process.env,
-  shell: process.platform === 'win32',
+const child =
+  process.platform === 'win32'
+    ? spawn([cmd, ...args].map(quote).join(' '), {
+        stdio: 'inherit',
+        env: process.env,
+        shell: true,
+      })
+    : spawn(cmd, args, { stdio: 'inherit', env: process.env });
+child.on('error', (err) => {
+  // 起不来（命令不存在 / 无执行权限）时给一句能读的说明，而不是抛未捕获的 error 事件
+  console.error(`esbuild-binary: 无法启动 ${cmd}：${err.message}`);
+  process.exit(127);
 });
 child.on('exit', (code, signal) => {
   if (signal) process.kill(process.pid, signal);
