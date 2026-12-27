@@ -10,6 +10,7 @@ import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from '../env.js';
 import { compareSemver } from '@dustnote/shared';
+import { getUpdatePolicy } from './server-policy.js';
 import { getOtaBundle, getOtaPolicy } from './ota.js';
 
 type Channel = 'nightly' | 'canary' | 'beta' | 'stable';
@@ -128,6 +129,8 @@ export function getManifestForChannel(
   const effectiveChannel = pickChannelForDevice(requestedChannel, client.deviceId);
   const version = CHANNEL_VERSIONS[effectiveChannel];
   const releaseDate = new Date().toISOString();
+  // 版本政策可在管理台运行期覆盖（server_config > env），见 services/server-policy.ts
+  const policy = getUpdatePolicy();
 
   return {
     serverVersion: config.serverVersion,
@@ -139,14 +142,14 @@ export function getManifestForChannel(
       // 审计 LIFE-024：mandatory 由 FORCE_UPDATE_VERSION 推导——
       // 通道版本达到强制升级线时置 true，未配置强制线则恒为 false
       mandatory:
-        config.forceUpdateVersion != null && compareSemver(version, config.forceUpdateVersion) >= 0,
+        policy.forceUpdateVersion != null && compareSemver(version, policy.forceUpdateVersion) >= 0,
       // v2.0.0 引入单机/联机双模式架构，旧版客户端（0.x）无法连接
       minServerVersion: config.serverVersion,
       artifacts: getStaticArtifacts(),
     },
-    minClientVersion: config.minClientVersion,
-    recommendedClientVersion: config.recommendedClientVersion,
-    forceUpdateVersion: config.forceUpdateVersion,
+    minClientVersion: policy.minClientVersion,
+    recommendedClientVersion: policy.recommendedClientVersion,
+    forceUpdateVersion: policy.forceUpdateVersion,
     eolDate: config.eolDateForV0,
     maintenance: null,
   };

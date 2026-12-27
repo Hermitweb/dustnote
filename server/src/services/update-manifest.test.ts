@@ -33,6 +33,13 @@ vi.mock('../logger.js', () => ({
   },
 }));
 
+// 版本政策默认全部来自 env（server_config 无覆盖行）
+vi.mock('../db.js', () => ({
+  getDb: () => ({
+    prepare: () => ({ all: () => [] }),
+  }),
+}));
+
 // 模块只经 loadModule() 动态加载（DOWNLOADS_DIR 需在 beforeEach 里设好后再求值）
 
 beforeEach(() => {
