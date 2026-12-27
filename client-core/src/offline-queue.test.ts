@@ -31,27 +31,37 @@ describe('OfflineQueue 容量上限', () => {
     expect(await q.size()).toBe(1);
   });
 
-  it('MAX_QUEUE_OPS 上限：达到上限后再入队抛 OfflineQueueFullError', async () => {
-    const q = makeQueue();
-    for (let i = 0; i < MAX_QUEUE_OPS; i++) await q.enqueue(op(`n${i}`));
-    expect(await q.size()).toBe(MAX_QUEUE_OPS);
-    await expect(q.enqueue(op('overflow'))).rejects.toBeInstanceOf(OfflineQueueFullError);
-    // 拒绝后队列不变
-    expect(await q.size()).toBe(MAX_QUEUE_OPS);
-  });
+  // 这两条要在内存里真跑满队列（OPS 上限逐条入队 / 600KB × 8 条做体积累加），
+  // CI runner 上曾撞 5s 默认超时（node 22 三次里偶发一次）。给足预算，别让它变成假红。
+  it(
+    'MAX_QUEUE_OPS 上限：达到上限后再入队抛 OfflineQueueFullError',
+    async () => {
+      const q = makeQueue();
+      for (let i = 0; i < MAX_QUEUE_OPS; i++) await q.enqueue(op(`n${i}`));
+      expect(await q.size()).toBe(MAX_QUEUE_OPS);
+      await expect(q.enqueue(op('overflow'))).rejects.toBeInstanceOf(OfflineQueueFullError);
+      // 拒绝后队列不变
+      expect(await q.size()).toBe(MAX_QUEUE_OPS);
+    },
+    30_000
+  );
 
-  it('MAX_QUEUE_BYTES 上限：累计体积超 5MB 时抛错', async () => {
-    const q = makeQueue();
-    // 单条 600KB；7 条 = 4.2MB（不超 5MB），第 8 条 → 4.8MB 仍不超，
-    // 第 9 条 → 5.4MB 必超 MAX_QUEUE_BYTES(5MB)。
-    const big = 'x'.repeat(600 * 1024);
-    for (let i = 0; i < 8; i++) await q.enqueue(op(big));
-    expect(await q.size()).toBe(8);
-    await expect(q.enqueue(op(big))).rejects.toBeInstanceOf(OfflineQueueFullError);
-    // 拒绝后队列不变
-    expect(await q.size()).toBe(8);
-    expect(MAX_QUEUE_BYTES).toBe(5 * 1024 * 1024);
-  });
+  it(
+    'MAX_QUEUE_BYTES 上限：累计体积超 5MB 时抛错',
+    async () => {
+      const q = makeQueue();
+      // 单条 600KB；7 条 = 4.2MB（不超 5MB），第 8 条 → 4.8MB 仍不超，
+      // 第 9 条 → 5.4MB 必超 MAX_QUEUE_BYTES(5MB)。
+      const big = 'x'.repeat(600 * 1024);
+      for (let i = 0; i < 8; i++) await q.enqueue(op(big));
+      expect(await q.size()).toBe(8);
+      await expect(q.enqueue(op(big))).rejects.toBeInstanceOf(OfflineQueueFullError);
+      // 拒绝后队列不变
+      expect(await q.size()).toBe(8);
+      expect(MAX_QUEUE_BYTES).toBe(5 * 1024 * 1024);
+    },
+    30_000
+  );
 
   it('remove 后腾出空间，可再入队', async () => {
     const q = makeQueue();
