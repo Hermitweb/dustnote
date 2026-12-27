@@ -130,7 +130,9 @@ body {
   margin: 0.25em 0;
 }
 .prose a {
-  color: rgb(var(--mn-accent));
+  /* 用 accent-text（引擎保证 ≥4.5:1）而不是 accent：链接是正文，
+     accent(#3b82f6) 在白底只有 3.68:1，WCAG AA 不过——settings-flat 基线用例抓到的就是它 */
+  color: rgb(var(--mn-accent-text));
   text-decoration: underline;
 }
 .prose blockquote {
