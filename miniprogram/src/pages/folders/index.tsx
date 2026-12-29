@@ -18,21 +18,36 @@ import { ThemeVars, useThemeDarkClass } from '../../components/ThemeVars';
 import { getRepo } from '../../lib/get-repo';
 import { confirmDangerColor } from '../../lib/confirm-color';
 import { t, useLanguage } from '../../lib/i18n';
-import { Icon } from '../../components/Icon';
+import { Icon, IconOrText } from '../../components/Icon';
 import { StatePlate } from '../../components/StatePlate';
 import { MAX_FOLDER_DEPTH, type IconName } from '@dustnote/shared';
+import { enqueueOffline, isNetworkError } from '../../lib/offline-queue';
+import { useModeStore } from '../../lib/mode-store';
 
 interface Folder {
   id: string;
   name: string;
   parentId?: string | null;
   icon: string | null;
+  sortOrder?: number;
   createdAt: string;
   depth?: number;
   branch?: 'work' | 'personal' | null;
 }
 
 const BRANCH_ICON: Record<string, IconName> = { work: 'briefcase', personal: 'archive' };
+const FOLDER_ICONS = [
+  'folder',
+  'note',
+  'briefcase',
+  'archive',
+  'star',
+  'tag',
+  'layers',
+  'cloud',
+  'rocket',
+  'shield-check',
+];
 
 export default function Folders() {
   const lang = useLanguage();
@@ -46,6 +61,9 @@ export default function Folders() {
   // 重命名弹层（页面内实现：weapp 的 showModal editable 在 H5 端不可用）
   const [renameTarget, setRenameTarget] = useState<Folder | null>(null);
   const [renameText, setRenameText] = useState('');
+  const [renameIcon, setRenameIcon] = useState('folder');
+  const [createIcon, setCreateIcon] = useState('folder');
+  const online = useModeStore((s) => s.mode) === 'online';
 
   /**
    * Bug 修（返回本页/后台事件触发 load 时列表被拽回顶、刷新圈卡死不收——weapp 的
@@ -137,7 +155,7 @@ export default function Folders() {
       return next;
     });
 
-  /** 目录树行序：顶层按原序，已展开的父级后紧跟其子级 */
+  /** 目录树行序：顶层按 sortOrder 排序，已展开的父级后紧跟其子级 */
   const treeRows: Folder[] = [];
   {
     const byParent = new Map<string | null, Folder[]>();
@@ -146,6 +164,14 @@ export default function Folders() {
       const list = byParent.get(pid);
       if (list) list.push(f);
       else byParent.set(pid, [f]);
+    }
+    for (const list of byParent.values()) {
+      list.sort(
+        (a, b) =>
+          (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+          a.createdAt.localeCompare(b.createdAt) ||
+          a.name.localeCompare(b.name)
+      );
     }
     const walk = (pid: string | null) => {
       for (const f of byParent.get(pid) ?? []) {
@@ -177,6 +203,7 @@ export default function Folders() {
       const id = await getRepo().createFolder({
         name,
         parentId: parentSel,
+        icon: createIcon,
         // 分支概念已从创建流程移除：子文件夹由服务端继承父分支，顶层为 null
         branch: parent ? (parent.branch ?? null) : null,
       });
@@ -194,7 +221,8 @@ export default function Folders() {
           id,
           name,
           parentId: parentSel,
-          icon: null,
+          icon: createIcon,
+          sortOrder: prev.length,
           createdAt: new Date().toISOString(),
           depth: parent ? (parent.depth ?? 1) + 1 : 1,
           branch: parent ? (parent.branch ?? null) : null,
@@ -202,7 +230,22 @@ export default function Folders() {
       ]);
       setNewName('');
       Taro.showToast({ title: t('folders.created'), icon: 'success' });
-    } catch {
+    } catch (err) {
+      if (online && isNetworkError(err)) {
+        try {
+          await enqueueOffline('POST', '/folders', {
+            name,
+            parentId: parentSel,
+            icon: createIcon,
+            branch: parent ? (parent.branch ?? null) : null,
+          });
+          Taro.showToast({ title: t('folders.queued_offline'), icon: 'none' });
+          setNewName('');
+          return;
+        } catch {
+          /* 队列失败按普通创建失败提示 */
+        }
+      }
       Taro.showToast({ title: t('common.create_failed'), icon: 'none' });
     }
   };
@@ -219,8 +262,72 @@ export default function Folders() {
       await getRepo().deleteFolder(folder.id);
       setFolders((prev) => prev.filter((f) => f.id !== folder.id));
       Taro.showToast({ title: t('common.deleted'), icon: 'success' });
-    } catch {
+    } catch (err) {
+      if (online && isNetworkError(err)) {
+        try {
+          await enqueueOffline('DELETE', `/folders/${folder.id}`, undefined);
+          setFolders((prev) => prev.filter((f) => f.id !== folder.id));
+          Taro.showToast({ title: t('folders.queued_offline'), icon: 'none' });
+          return;
+        } catch {
+          /* fallthrough */
+        }
+      }
       Taro.showToast({ title: t('common.delete_failed'), icon: 'none' });
+    }
+  };
+
+  /** 同级文件夹排序（按 sortOrder 与相邻项交换） */
+  const moveOrder = async (folder: Folder, delta: -1 | 1) => {
+    const siblings = folders
+      .filter((f) => (f.parentId ?? null) === (folder.parentId ?? null))
+      .slice()
+      .sort(
+        (a, b) =>
+          (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+          a.createdAt.localeCompare(b.createdAt) ||
+          a.name.localeCompare(b.name)
+      );
+    const idx = siblings.findIndex((f) => f.id === folder.id);
+    const nextIdx = idx + delta;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= siblings.length) return;
+    const reordered = siblings.slice();
+    [reordered[idx], reordered[nextIdx]] = [reordered[nextIdx], reordered[idx]];
+    const updates = reordered.map((f, i) => ({ id: f.id, sortOrder: i }));
+    try {
+      const repo = getRepo();
+      const updateFolder = repo.updateFolder;
+      if (updateFolder) {
+        for (const u of updates) {
+          await updateFolder.call(repo, u.id, { sortOrder: u.sortOrder });
+        }
+      }
+      setFolders((prev) =>
+        prev.map((f) => {
+          const u = updates.find((x) => x.id === f.id);
+          return u ? { ...f, sortOrder: u.sortOrder } : f;
+        })
+      );
+    } catch (err) {
+      if (online && isNetworkError(err)) {
+        try {
+          for (const u of updates) {
+            await enqueueOffline('PATCH', `/folders/${u.id}`, { sortOrder: u.sortOrder });
+          }
+          setFolders((prev) =>
+            prev.map((f) => {
+              const u = updates.find((x) => x.id === f.id);
+              return u ? { ...f, sortOrder: u.sortOrder } : f;
+            })
+          );
+          Taro.showToast({ title: t('folders.queued_offline'), icon: 'none' });
+          return;
+        } catch {
+          /* fallthrough */
+        }
+      }
+      Taro.showToast({ title: t('folders.sort_failed'), icon: 'none' });
+      void load();
     }
   };
 
@@ -228,16 +335,37 @@ export default function Folders() {
   const submitRename = async () => {
     if (!renameTarget) return;
     const name = renameText.trim();
-    if (!name || name === renameTarget.name) {
+    if (!name || (name === renameTarget.name && renameIcon === (renameTarget.icon || 'folder'))) {
       setRenameTarget(null);
       return;
     }
     try {
-      await getRepo().renameFolder(renameTarget.id, name);
-      setFolders((prev) => prev.map((f) => (f.id === renameTarget.id ? { ...f, name } : f)));
+      const repo = getRepo();
+      const updateFolder = repo.updateFolder;
+      if (updateFolder) {
+        await updateFolder.call(repo, renameTarget.id, { name, icon: renameIcon });
+      } else {
+        await repo.renameFolder(renameTarget.id, name);
+      }
+      setFolders((prev) =>
+        prev.map((f) => (f.id === renameTarget.id ? { ...f, name, icon: renameIcon } : f))
+      );
       setRenameTarget(null);
       Taro.showToast({ title: t('folders.renamed'), icon: 'success' });
-    } catch {
+    } catch (err) {
+      if (online && isNetworkError(err)) {
+        try {
+          await enqueueOffline('PATCH', `/folders/${renameTarget.id}`, { name, icon: renameIcon });
+          setFolders((prev) =>
+            prev.map((f) => (f.id === renameTarget.id ? { ...f, name, icon: renameIcon } : f))
+          );
+          setRenameTarget(null);
+          Taro.showToast({ title: t('folders.queued_offline'), icon: 'none' });
+          return;
+        } catch {
+          /* fallthrough */
+        }
+      }
       Taro.showToast({ title: t('folders.rename_failed'), icon: 'none' });
     }
   };
@@ -265,7 +393,29 @@ export default function Folders() {
       );
       setMovingId(null);
       Taro.showToast({ title: t('folders.moved'), icon: 'success' });
-    } catch {
+    } catch (err) {
+      if (online && isNetworkError(err)) {
+        try {
+          await enqueueOffline('PATCH', `/folders/${moving.id}`, { parentId: targetParentId });
+          setFolders((prev) =>
+            prev.map((f) =>
+              f.id === moving.id
+                ? {
+                    ...f,
+                    parentId: targetParentId,
+                    depth: target ? (target.depth ?? 1) + 1 : 1,
+                    branch: target ? (target.branch ?? null) : f.branch,
+                  }
+                : f
+            )
+          );
+          setMovingId(null);
+          Taro.showToast({ title: t('folders.queued_offline'), icon: 'none' });
+          return;
+        } catch {
+          /* fallthrough */
+        }
+      }
       Taro.showToast({ title: t('folders.move_failed'), icon: 'none' });
     }
   };
@@ -283,7 +433,7 @@ export default function Folders() {
 
         {/* 移动模式：选择目标父级 */}
         {moving && (
-          <ScrollView scrollY className="flex-1">
+          <ScrollView scrollY className="flex-1" enhanced enablePassive scrollAnchoring>
             <View className="settings-group">
               <Text className="settings-group-title">
                 {t('folders.move_to', { name: moving.name })}
@@ -354,16 +504,35 @@ export default function Folders() {
                   </View>
                 ))}
               </View>
+
+              {/* 新建图标选择 */}
+              <Text className="folder-create-label">{t('folders.icon_label')}</Text>
+              <View className="folder-chip-row">
+                {FOLDER_ICONS.map((ic) => (
+                  <View
+                    key={ic}
+                    className={`folder-chip${createIcon === ic ? ' folder-chip-active' : ''}`}
+                    onClick={() => setCreateIcon(ic)}
+                  >
+                    <IconOrText value={ic} size={16} />
+                  </View>
+                ))}
+              </View>
             </View>
 
             <ScrollView
               scrollY
               className="flex-1"
+              enhanced
+              enablePassive
+              scrollAnchoring
               refresherEnabled
               refresherTriggered={refreshing}
               onRefresherRefresh={() => void onPullRefresh()}
             >
-              {loading && <View className="loading">{t('common.loading')}</View>}
+              {loading && folders.length === 0 && (
+                <View className="loading">{t('common.loading')}</View>
+              )}
               {!loading && folders.length === 0 && (
                 <StatePlate illust="empty-scope" tone="guide" title={t('folders.empty')} />
               )}
@@ -389,7 +558,7 @@ export default function Folders() {
                         className="folder-row-name"
                         style={{ display: 'flex', alignItems: 'center', gap: '8rpx' }}
                       >
-                        <Icon name="folder" size={16} />
+                        <IconOrText value={f.icon || 'folder'} size={16} />
                         <Text
                           style={{
                             minWidth: 0,
@@ -426,11 +595,18 @@ export default function Folders() {
                           <Icon name="add" size={18} />
                         </Text>
                       )}
+                      <Text className="folder-row-btn" onClick={() => void moveOrder(f, -1)}>
+                        <Text>↑</Text>
+                      </Text>
+                      <Text className="folder-row-btn" onClick={() => void moveOrder(f, 1)}>
+                        <Text>↓</Text>
+                      </Text>
                       <Text
                         className="folder-row-btn"
                         onClick={() => {
                           setRenameTarget(f);
                           setRenameText(f.name);
+                          setRenameIcon(f.icon || 'folder');
                         }}
                       >
                         <Icon name="pencil" size={16} />
@@ -460,6 +636,18 @@ export default function Folders() {
                 onInput={(e) => setRenameText(e.detail.value)}
                 onConfirm={() => void submitRename()}
               />
+              <Text className="folder-create-label">{t('folders.icon_label')}</Text>
+              <View className="folder-chip-row">
+                {FOLDER_ICONS.map((ic) => (
+                  <View
+                    key={ic}
+                    className={`folder-chip${renameIcon === ic ? ' folder-chip-active' : ''}`}
+                    onClick={() => setRenameIcon(ic)}
+                  >
+                    <IconOrText value={ic} size={16} />
+                  </View>
+                ))}
+              </View>
               <View className="row gap-m">
                 <View className="btn btn-ghost flex-1" onClick={() => setRenameTarget(null)}>
                   {t('common.cancel')}

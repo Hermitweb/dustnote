@@ -19,6 +19,7 @@ import type {
   CreateNoteInput,
   UpdateNoteInput,
   CreateFolderInput,
+  UpdateFolderInput,
   BackupPayload,
   NoteRow,
   Folder,
@@ -205,6 +206,23 @@ export class RemoteRepository implements DataRepository {
     await this.getApi().patch(`/folders/${id}`, { parentId });
   }
 
+  async updateFolder(id: string, patch: UpdateFolderInput): Promise<void> {
+    const body: Record<string, unknown> = {};
+    if (patch.name !== undefined) body.name = patch.name;
+    if (patch.icon !== undefined) body.icon = patch.icon;
+    if (patch.branch !== undefined) body.branch = patch.branch;
+    if (patch.sortOrder !== undefined) body.sortOrder = patch.sortOrder;
+    await this.getApi().patch(`/folders/${id}`, body);
+  }
+
+  async reorderFolders(orderedIds: string[]): Promise<void> {
+    // 按给定顺序回写 sortOrder（服务端 PATCH /folders/:id {sortOrder}）。
+    // 顺序下发而非 Promise.all：文件夹数虽少，但避免同时打满写限流预算。
+    for (let i = 0; i < orderedIds.length; i++) {
+      await this.getApi().patch(`/folders/${orderedIds[i]}`, { sortOrder: i });
+    }
+  }
+
   async deleteFolder(id: string): Promise<void> {
     await this.getApi().delete(`/folders/${id}`);
   }
@@ -212,7 +230,11 @@ export class RemoteRepository implements DataRepository {
   // ========== 标签 ==========
 
   async createTag(name: string, color: string | null = null): Promise<string> {
-    const r = await this.getApi().post<{ id: string }>('/tags', { name, color });
+    // 服务端 TagSchema.color 是可选的正则字符串，不接受显式 null（会 400
+    // invalid_body）；无颜色时省略该字段
+    const body: Record<string, unknown> = { name };
+    if (color != null) body.color = color;
+    const r = await this.getApi().post<{ id: string }>('/tags', body);
     return r.id;
   }
 

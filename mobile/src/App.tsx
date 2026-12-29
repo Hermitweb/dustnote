@@ -15,11 +15,11 @@
  * React Navigation 6 + Stack Navigator
  */
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StatusBar, View, ActivityIndicator, AppState, Pressable } from 'react-native';
 import { Text } from './components/Text';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useTranslation } from 'react-i18next';
 import './lib/i18n'; // 副作用导入：初始化 i18next + 加载 AsyncStorage 语言偏好
@@ -32,6 +32,12 @@ import {
   getDebugOtaManifestUrl,
   markHotUpdateReady,
 } from './lib/hot-update';
+import { startSyncWs, stopSyncWs } from './lib/sync-ws';
+import {
+  startClientStateSync,
+  stopClientStateSync,
+  subscribeRemoteClientState,
+} from './lib/client-state-sync';
 import { ModeSelectScreen } from './screens/ModeSelectScreen';
 import { SetupScreen } from './screens/SetupScreen';
 import { UnlockScreen } from './screens/UnlockScreen';
@@ -52,6 +58,14 @@ import { ConflictDialog } from './components/ConflictDialog';
 import { useIsDark, useColors } from './theme';
 import { useSpacing } from './lib/typography';
 import { installGlobalErrorHandler, flushDiagnostics } from './lib/diagnostics';
+import { ForceUpdateGate } from './components/ForceUpdateGate';
+import { checkUpdateOnce, resetUpdateCache } from './lib/use-update-check';
+import {
+  clearForceUpdate,
+  getForceUpdateInfo,
+  reportForceUpdate,
+  subscribeForceUpdate,
+} from './lib/force-update';
 
 // ── 加密引擎接入（v2.5.21 起多次迭代）──────────────────────────────
 // react-native-quick-crypto 此前仅在 package.json 中声明，JS 侧从未调用
@@ -139,6 +153,8 @@ export type RootStackParamList = {
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
+/** 供跨端操作状态同步（其他端打开笔记时跳转）使用 */
+export const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
 // withGlass 只在模块顶层包裹一次。若写在 JSX 里（component={withGlass(X)}），
 // 每次 AppInner 渲染都会产生新的组件类型，React 会把当前屏幕整体卸载重挂，
@@ -182,6 +198,31 @@ function AppInner() {
   // 已解锁状态快照：AppState 监听器在闭包中读取，避免 stale closure
   const authStateRef = useRef(authState);
   authStateRef.current = authState;
+
+  // 强制升级阻断页（update-manifest 检查 / 全局 410 拦截）
+  const [forceUpdate, setForceUpdate] = useState(getForceUpdateInfo());
+  useEffect(() => subscribeForceUpdate(() => setForceUpdate(getForceUpdateInfo())), []);
+  const runForceUpdateCheck = () => {
+    void checkUpdateOnce().then((r) => {
+      if (r.status === 'force_update') {
+        reportForceUpdate({
+          message: r.message ?? '',
+          updateUrl: r.updateUrl,
+          version: r.manifest?.forceUpdateVersion ?? undefined,
+        });
+      }
+    });
+  };
+  useEffect(() => {
+    if (authState !== 'unlocked' || mode !== 'online') return;
+    runForceUpdateCheck();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authState, mode]);
+  const retryForceUpdate = () => {
+    resetUpdateCache();
+    clearForceUpdate();
+    runForceUpdateCheck();
+  };
 
   // 后台自动锁定：App 完全退到后台时清空内存中的 masterKey，防止内存抓取 /
   // Recent Apps 预览泄露密钥；下次回前台需重新解锁。
@@ -231,6 +272,47 @@ function AppInner() {
     });
     return () => subscription.remove();
   }, [lock]);
+
+  // 实时同步（WS /api/v1/sync/ws）：联机且已解锁时保持连接，锁定/切单机即断开。
+  // 与 web/miniprogram 同一契约：断开重连、重放离线队列、广播变更通知页面刷新。
+  // 跨端配置/操作状态同步（单机模式仅本地缓存与生效，联机模式上传/拉取）。
+  useEffect(() => {
+    if (authState === 'unlocked') {
+      void startClientStateSync();
+      if (mode === 'online') void startSyncWs();
+      return () => {
+        stopSyncWs();
+        stopClientStateSync();
+      };
+    }
+    stopSyncWs();
+    stopClientStateSync();
+    return undefined;
+  }, [authState, mode]);
+
+  // 远端操作状态：其他端（或服务端管理台）打开/关闭笔记时同步本端导航
+  useEffect(() => {
+    if (authState !== 'unlocked') return undefined;
+    return subscribeRemoteClientState((doc) => {
+      if (!navigationRef.isReady()) return;
+      const route = navigationRef.getCurrentRoute();
+      const openId = typeof doc.state.openNoteId === 'string' ? doc.state.openNoteId : null;
+      const editing = doc.state.editing === true;
+      const currentNoteId =
+        route?.name === 'NoteEdit'
+          ? (route.params as { noteId?: string } | undefined)?.noteId
+          : undefined;
+      if (
+        openId &&
+        currentNoteId !== openId &&
+        (route?.name === 'NotesList' || route?.name === 'NoteEdit')
+      ) {
+        navigationRef.navigate('NoteEdit', { noteId: openId, startInEdit: editing });
+      } else if (!openId && route?.name === 'NoteEdit') {
+        navigationRef.goBack();
+      }
+    });
+  }, [authState]);
 
   // 模式状态加载完成后初始化鉴权（mode 变化时也重新探测）
   useEffect(() => {
@@ -407,6 +489,7 @@ function AppInner() {
       <SafeAreaProvider>
         <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={bgColor} />
         <NavigationContainer
+          ref={navigationRef}
           theme={{
             dark: isDark,
             colors: {
@@ -460,6 +543,7 @@ function AppInner() {
         </NavigationContainer>
         {/* 同步冲突裁决（pendingConflicts 非空时弹出） */}
         <ConflictDialog />
+        <ForceUpdateGate info={forceUpdate} onRetry={retryForceUpdate} />
       </SafeAreaProvider>
     );
   }

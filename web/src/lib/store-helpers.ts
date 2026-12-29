@@ -12,6 +12,7 @@ import { useModeStore } from './mode-store';
 import { enqueue, OfflineQueueFullError, type QueuedOp } from './offline-queue';
 import { toast } from './toast';
 import { errorText } from './error-text';
+import { reportForceUpdateFromBody } from './force-update';
 import type { ConflictContext } from '@dustnote/client-core';
 
 const API_BASE = '/api/v1';
@@ -111,6 +112,15 @@ async function refreshAccessToken(): Promise<string | null> {
 
 const authFetch: typeof fetch = async (url, init?) => {
   let res = await fetch(url, init);
+  // 全局 410 拦截：服务端判定客户端版本 EOL → 解析 body 并弹出强制升级阻断页
+  if (res.status === 410) {
+    try {
+      const body = await res.clone().json();
+      reportForceUpdateFromBody(body);
+    } catch {
+      reportForceUpdateFromBody(null);
+    }
+  }
   if (res.status === 401 && !String(url).includes('/auth/')) {
     const newToken = await refreshAccessToken();
     if (newToken) {

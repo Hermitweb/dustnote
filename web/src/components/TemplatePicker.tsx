@@ -23,11 +23,19 @@ export function TemplatePicker({ onClose }: TemplatePickerProps) {
   const templates = useStore((s) => s.templates);
   const createNoteFromTemplate = useStore((s) => s.createNoteFromTemplate);
   const deleteTemplate = useStore((s) => s.deleteTemplate);
+  const updateTemplate = useStore((s) => s.updateTemplate);
   const selectedFolderId = useStore((s) => s.selectedFolderId);
   const mode = useStore((s) => s.mode);
 
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{
+    id: string;
+    name: string;
+    description: string;
+    icon: string;
+  } | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const presets = templates.filter((t) => t.isPreset);
   const customs = templates.filter((t) => !t.isPreset);
@@ -55,6 +63,24 @@ export function TemplatePicker({ onClose }: TemplatePickerProps) {
       await deleteTemplate(id);
     } catch (err) {
       setError(errorText(err));
+    }
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editing || savingEdit) return;
+    setSavingEdit(true);
+    setError(null);
+    try {
+      await updateTemplate(editing.id, {
+        name: editing.name,
+        description: editing.description,
+        icon: editing.icon,
+      });
+      setEditing(null);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -143,6 +169,22 @@ export function TemplatePicker({ onClose }: TemplatePickerProps) {
                         </span>
                       </button>
                       <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditing({
+                            id: tpl.id,
+                            name: tpl.name,
+                            description: tpl.description,
+                            icon: tpl.icon,
+                          });
+                        }}
+                        className="absolute right-7 top-1 hidden rounded bg-surface-3 p-1 text-xs text-surface-fg hover:bg-surface-3 group-hover:block"
+                        title={t('templates.edit')}
+                        aria-label={t('templates.edit')}
+                      >
+                        <Icon name="pencil" size={14} />
+                      </button>
+                      <button
                         onClick={(e) => handleDelete(e, tpl.id)}
                         className="absolute right-1 top-1 hidden rounded bg-danger-soft p-1 text-xs text-danger hover:bg-danger-soft group-hover:block"
                         title={t('common.delete')}
@@ -156,6 +198,63 @@ export function TemplatePicker({ onClose }: TemplatePickerProps) {
             </div>
           )}
         </div>
+
+        {/* 模板元数据编辑弹窗 */}
+        {editing && (
+          <div
+            className="fixed inset-0 z-stacked flex items-center justify-center scrim p-4 backdrop-blur-[2px]"
+            onClick={() => setEditing(null)}
+          >
+            <div
+              className="w-full max-w-sm rounded-xl border border-surface-border bg-surface-card p-4 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h3 className="mb-3 text-sm font-semibold text-surface-fg">
+                {t('templates.edit_title')}
+              </h3>
+              <div className="space-y-2">
+                <input
+                  value={editing.icon}
+                  onChange={(e) => setEditing({ ...editing, icon: e.target.value })}
+                  placeholder={t('templates.icon_placeholder')}
+                  className="w-full rounded-lg border border-surface-border bg-surface-bg px-3 py-2 text-sm text-surface-fg focus:border-accent"
+                />
+                <input
+                  autoFocus
+                  value={editing.name}
+                  onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                  placeholder={t('templates.name_placeholder')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void handleSaveEdit();
+                    if (e.key === 'Escape') setEditing(null);
+                  }}
+                  className="w-full rounded-lg border border-surface-border bg-surface-bg px-3 py-2 text-sm text-surface-fg focus:border-accent"
+                />
+                <input
+                  value={editing.description}
+                  onChange={(e) => setEditing({ ...editing, description: e.target.value })}
+                  placeholder={t('templates.description_placeholder')}
+                  className="w-full rounded-lg border border-surface-border bg-surface-bg px-3 py-2 text-sm text-surface-fg focus:border-accent"
+                />
+              </div>
+              <div className="mt-3 flex gap-2">
+                <button
+                  onClick={() => void handleSaveEdit()}
+                  disabled={savingEdit || !editing.name.trim()}
+                  className="flex-1 rounded-lg bg-accent-strong px-3 py-2 text-sm font-semibold text-accent-strong-on hover:bg-accent-strong-hover disabled:opacity-50"
+                >
+                  {t('common.confirm')}
+                </button>
+                <button
+                  onClick={() => setEditing(null)}
+                  className="flex-1 rounded-lg border border-surface-border px-3 py-2 text-sm text-surface-fg hover:bg-surface-bg"
+                >
+                  {t('common.cancel')}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* 底部状态 */}
         {(creating || error) && (

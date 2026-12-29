@@ -50,7 +50,15 @@ import { randomUuid } from '../../lib/uuid';
 import { getCachedPlain, putCachedPlain } from '../../lib/plain-cache';
 import { PickSheet, type PickItem } from '../../components/PickSheet';
 import { SearchIndex } from '../../lib/search-index';
+import {
+  LIST_PAGE_SIZE,
+  nextWindowLimit,
+  remainingCount,
+  nextTopScrollTop,
+} from '../../lib/list-window';
 import { t, useLanguage } from '../../lib/i18n';
+import { applyServerPreferences } from '../../lib/prefs-sync';
+import { subscribeRemoteClientState } from '../../lib/client-state-sync';
 import { errorText } from '../../lib/error-text';
 import { Icon } from '../../components/Icon';
 import { StatePlate } from '../../components/StatePlate';
@@ -114,13 +122,26 @@ function IndexBody() {
   const [plains, setPlains] = useState<
     Record<string, { title: string; content: string; tags?: string[] }>
   >({});
+  // 搜索输入即时回显、过滤防抖：大库下每敲一个字就全量重排 + 整表重渲染会卡输入，
+  // 150ms 兼顾跟手与结果即时性（清空/点清除立即生效，不等防抖）。
+  const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   /** 清除按钮递增：重挂载原生 Input——聚焦态下 weapp 对受控 value 置空的回显不可靠 */
   const [clearEpoch, setClearEpoch] = useState(0);
   const clearSearch = () => {
+    setSearchInput('');
     setSearchQuery('');
     setClearEpoch((e) => e + 1);
   };
+  useEffect(() => {
+    const timer = setTimeout(() => setSearchQuery(searchInput.trim()), 150);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+  /** 列表渐进渲染窗口上限（先渲染前 N 条，滚到底部再追加） */
+  const [renderLimit, setRenderLimit] = useState(LIST_PAGE_SIZE);
+  /** 受控 scrollTop：筛选切换时在 0/0.01 间交替，保证 prop 变化触发回到顶部 */
+  const [scrollTop, setScrollTop] = useState(0);
+  const resetListScroll = useCallback(() => setScrollTop((v) => nextTopScrollTop(v)), []);
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const searchIndexRef = useRef(new SearchIndex());
   const [pickSheet, setPickSheet] = useState<Parameters<typeof PickSheet>[0] | null>(null);
@@ -141,6 +162,8 @@ function IndexBody() {
   /** load() 重入锁：防止并发 loadAll() 把 loading/refreshing 状态撕成不一致 */
   const loadInFlightRef = useRef(false);
   const loadQueuedRef = useRef(false);
+  // 服务端偏好只在本会话首次成功加载时应用一次（之后本机改动经设置页 PATCH 上行）
+  const prefsAppliedRef = useRef(false);
   const [loadError, setLoadError] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('all');
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -223,6 +246,22 @@ function IndexBody() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // 远端操作状态：其他端（或服务端管理台）打开笔记 → 本端同步进入该笔记
+  useEffect(() => {
+    return subscribeRemoteClientState((doc) => {
+      const openId = typeof doc.state.openNoteId === 'string' ? doc.state.openNoteId : null;
+      if (!openId) return;
+      try {
+        const pages = Taro.getCurrentPages();
+        const top = pages[pages.length - 1] as { route?: string } | undefined;
+        if (top?.route && top.route.includes('note/edit')) return;
+      } catch {
+        /* ignore */
+      }
+      const editParam = doc.state.editing === true ? '&edit=1' : '';
+      Taro.navigateTo({ url: `/pages/note/edit?id=${openId}${editParam}` });
+    });
+  }, []);
   useDidShow(() => {
     if (authState === 'unlocked' && masterKey) void load();
   });
@@ -246,6 +285,12 @@ function IndexBody() {
       const fresh = (snapshot.folders ?? []).length === 0 ? await repo.loadAll() : snapshot;
       setNotes(fresh.notes as Note[]);
       setFolders(fresh.folders as Folder[]);
+      // 服务端偏好跨设备同步（mode/font/density/language/autoLock）：首次成功加载
+      // 应用一次，只读不回写（本机后续改动由设置页 PATCH）
+      if (!prefsAppliedRef.current && fresh.preferences) {
+        prefsAppliedRef.current = true;
+        applyServerPreferences(fresh.preferences);
+      }
       setLoadError(false);
       // 恢复上次选中的文件夹筛选（不存在时保持「全部」）
       try {
@@ -366,6 +411,28 @@ function IndexBody() {
         ),
     [notes, plains, viewMode, selectedFolderId, activeTag, searchQueryTrimmed, searchRank]
   );
+
+  /**
+   * 筛选/搜索/视图切换（滚动逻辑）：
+   * - 渲染窗口回到第一页（否则新范围下残留的旧上限会让列表一次渲染过多）
+   * - 列表滚回顶部（否则停在旧偏移，可能落在新列表中间或空白处）
+   * 初始挂载不触发（用 ref 比较上一次的筛选签名）。
+   */
+  const filterKey = `${viewMode}|${selectedFolderId ?? ''}|${activeTag ?? ''}|${searchQueryTrimmed}`;
+  const prevFilterKeyRef = useRef(filterKey);
+  useEffect(() => {
+    if (prevFilterKeyRef.current === filterKey) return;
+    prevFilterKeyRef.current = filterKey;
+    setRenderLimit(LIST_PAGE_SIZE);
+    resetListScroll();
+  }, [filterKey, resetListScroll]);
+
+  // 渐进渲染：只渲染窗口内的条目，滚到底部再追加下一页
+  const shownNotes = useMemo(() => visibleNotes.slice(0, renderLimit), [visibleNotes, renderLimit]);
+  const remaining = remainingCount(visibleNotes.length, shownNotes.length);
+  const loadMore = useCallback(() => {
+    setRenderLimit((cur) => nextWindowLimit(cur, visibleNotes.length));
+  }, [visibleNotes.length]);
 
   const enterSelect = useCallback((id: string) => {
     setSelecting(true);
@@ -662,6 +729,8 @@ function IndexBody() {
   };
 
   const allTags = Array.from(new Set(Object.values(plains).flatMap((p) => p.tags ?? [])));
+  // 横向标签栏：选中标签后滚到可见（id 不能以数字开头）
+  const activeTagIdx = activeTag === null ? -1 : allTags.indexOf(activeTag);
   const hasAll = visibleNotes.length > 0 && selectedIds.size === visibleNotes.length;
   const selCount = selectedIds.size;
 
@@ -841,10 +910,10 @@ function IndexBody() {
                 key={clearEpoch}
                 className="search-input"
                 placeholder={t('index.search_placeholder')}
-                value={searchQuery}
-                onInput={(e) => setSearchQuery((e.detail as { value: string }).value)}
+                value={searchInput}
+                onInput={(e) => setSearchInput((e.detail as { value: string }).value)}
               />
-              {searchQuery ? (
+              {searchInput ? (
                 <Text className="search-clear" onClick={clearSearch}>
                   <Icon name="close" size={16} />
                 </Text>
@@ -854,17 +923,28 @@ function IndexBody() {
         )}
 
         {!selecting && viewMode === 'all' && allTags.length > 0 && (
-          <ScrollView scrollX className="folder-tabs" enhanced showScrollbar={false}>
+          <ScrollView
+            scrollX
+            className="folder-tabs"
+            enhanced
+            enablePassive
+            showScrollbar={false}
+            scrollIntoView={
+              activeTag === null ? 'ftag-all' : activeTagIdx >= 0 ? `ftag-${activeTagIdx}` : ''
+            }
+          >
             <View className="folder-tabs-inner">
               <Text
+                id="ftag-all"
                 className={`folder-chip${activeTag === null ? ' folder-chip-active' : ''}`}
                 onClick={() => setActiveTag(null)}
               >
                 {t('index.all_tags')}
               </Text>
-              {allTags.map((tg) => (
+              {allTags.map((tg, idx) => (
                 <Text
                   key={tg}
+                  id={`ftag-${idx}`}
                   className={`folder-chip${activeTag === tg ? ' folder-chip-active' : ''}`}
                   onClick={() => setActiveTag(activeTag === tg ? null : tg)}
                 >
@@ -875,9 +955,17 @@ function IndexBody() {
           </ScrollView>
         )}
         {!selecting && viewMode === 'all' && folders.length > 0 && (
-          <ScrollView scrollX className="folder-tabs" enhanced showScrollbar={false}>
+          <ScrollView
+            scrollX
+            className="folder-tabs"
+            enhanced
+            enablePassive
+            showScrollbar={false}
+            scrollIntoView={selectedFolderId ? `fcrumb-${selectedFolderId}` : 'fcrumb-all'}
+          >
             <View className="folder-tabs-inner">
               <Text
+                id="fcrumb-all"
                 className={`folder-chip${selectedFolderId === null ? ' folder-chip-active' : ''}`}
                 onClick={() => selectFolder(null)}
               >
@@ -886,6 +974,7 @@ function IndexBody() {
               {folderCrumbsOf(selectedFolderId, folders as Folder[]).map((c) => (
                 <Text
                   key={c.id}
+                  id={`fcrumb-${c.id}`}
                   className={`folder-chip${selectedFolderId === c.id ? ' folder-chip-active' : ''}`}
                   onClick={() => selectFolder(c.id)}
                 >
@@ -898,7 +987,13 @@ function IndexBody() {
         {!selecting &&
           viewMode === 'all' &&
           subFoldersOf(selectedFolderId, folders as Folder[]).length > 0 && (
-            <ScrollView scrollX className="folder-tabs" enhanced showScrollbar={false}>
+            <ScrollView
+              scrollX
+              className="folder-tabs"
+              enhanced
+              enablePassive
+              showScrollbar={false}
+            >
               <View className="folder-tabs-inner">
                 {subFoldersOf(selectedFolderId, folders as Folder[]).map((f) => (
                   <View key={f.id} className="folder-chip" onClick={() => selectFolder(f.id)}>
@@ -1027,12 +1122,22 @@ function IndexBody() {
         <ScrollView
           scrollY
           className="flex-1"
+          enhanced
+          enablePassive
+          scrollAnchoring
+          lowerThreshold={120}
+          scrollTop={scrollTop}
+          onScrollToLower={loadMore}
           refresherEnabled
           refresherTriggered={refreshing}
           onRefresherRefresh={() => void onPullRefresh()}
         >
-          {loading && <View className="loading">{t('common.loading')}</View>}
-          {!loading && loadError && (
+          {/* 顶部锚点：resetListScroll 用 scrollTop 受控回顶，锚点同时兜底空列表 */}
+          <View id="list-top" />
+          {/* 加载占位只在列表为空（首次加载）时渲染：后台 load（返回本页 /
+              data-changed）若在列表顶部插入占位块会把内容整体往下顶，滚动位置跳动 */}
+          {loading && notes.length === 0 && <View className="loading">{t('common.loading')}</View>}
+          {!loading && loadError && notes.length === 0 && (
             <StatePlate
               illust="error"
               tone="danger"
@@ -1056,7 +1161,7 @@ function IndexBody() {
               }
             />
           )}
-          {visibleNotes.map((n) => {
+          {shownNotes.map((n) => {
             const title = plains[n.id]?.title || t('common.unnamed_note');
             const checked = selectedIds.has(n.id);
             return (
@@ -1144,6 +1249,12 @@ function IndexBody() {
               </View>
             );
           })}
+          {/* 渐进渲染：还有未渲染条目时给可点的兜底入口（onScrollToLower 未触发也能加载） */}
+          {remaining > 0 && (
+            <View className="list-more" onClick={loadMore}>
+              <Text>{t('common.load_more', { count: remaining })}</Text>
+            </View>
+          )}
         </ScrollView>
 
         {selecting && (
@@ -1243,6 +1354,9 @@ function IndexBody() {
                       noteAad(noteId, useAuthStore.getState().userId ?? '')
                     );
                     await enqueueOffline('POST', '/notes', {
+                      // 预生成 id 必须随请求体发出：密文 AAD 绑定 noteId||userId，
+                      // 服务端若自行生成新 id，重放后客户端用旧 id 解密必然认证失败
+                      id: noteId,
                       ciphertext: cipherJson,
                       keyVersion: 1,
                       isPinned: false,

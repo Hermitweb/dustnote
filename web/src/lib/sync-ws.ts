@@ -6,6 +6,7 @@
 import { getDeviceId } from './device';
 import { useStore } from './store';
 import { useModeStore } from './mode-store';
+import { clientStateSync } from './client-state-sync';
 
 const APP_VERSION = __APP_VERSION__;
 let ws: WebSocket | null = null;
@@ -18,6 +19,10 @@ const RECONNECT_MAX_MS = 60_000;
 // 合并 300ms 窗口内的 note_changed / share_changed 再拉取一次
 let loadDebounceTimer: number | null = null;
 const LOAD_DEBOUNCE_MS = 300;
+// 断线重连后的全量对账延迟：增量 syncSince 先给秒级一致,
+// 30s 后全量 loadAll 兜住永久删除这类不在增量变化集里的状态
+let reconcileTimer: number | null = null;
+const RECONCILE_DELAY_MS = 30_000;
 
 function scheduleLoadAll(): void {
   if (loadDebounceTimer !== null) return;
@@ -93,16 +98,28 @@ export function startSyncWs(): void {
   ws.addEventListener('open', () => {
     // 连接成功：重置指数退避计数
     reconnectAttempts = 0;
-    // 连接已恢复：先重放离线队列，再订阅 + 拉取最新
+    // 连接已恢复：先重放离线队列，再订阅 + 增量拉取
     void useStore
       .getState()
       .flushQueue()
       .finally(() => {
-        ws?.send(JSON.stringify({ type: 'subscribe', channels: ['notes', 'shares'] }));
+        ws?.send(JSON.stringify({ type: 'subscribe', channels: ['notes', 'shares', 'state'] }));
+        // 重连后对账跨端配置/操作状态（有待上传先上传，否则拉取最新）
+        clientStateSync.resume();
+        // 增量同步（性能）：断线窗口通常只有几秒到几分钟,按 since 水位只拉
+        // 变化行,替代整库 loadAll（传输+解密 O(全库)）。
+        // 永久删除不进 since 变化集（行已消失）,延迟全量对账兜底最终一致。
         useStore
           .getState()
-          .loadAll()
+          .syncSince()
           .catch(() => {});
+        reconcileTimer = window.setTimeout(() => {
+          reconcileTimer = null;
+          useStore
+            .getState()
+            .loadAll()
+            .catch(() => {});
+        }, RECONCILE_DELAY_MS);
         // 标记为在线
         useStore.getState().setOnline(true);
       });
@@ -115,6 +132,7 @@ export function startSyncWs(): void {
         noteId?: string;
         shareId?: string;
         op?: string;
+        version?: number;
       };
       if (msg.type === 'note_changed' && msg.noteId) {
         // 技术债清理：按 noteId 增量同步（不再整库 loadAll）
@@ -122,6 +140,9 @@ export function startSyncWs(): void {
       } else if (msg.type === 'share_changed' && msg.shareId) {
         // 分享变更影响份额列表/编辑器弹层,非高频且无单条读取端点,保持全量
         scheduleLoadAll();
+      } else if (msg.type === 'state_changed') {
+        // 其他端/服务端修改了功能开关或操作状态：立即拉取（有 pending 则先上传）
+        clientStateSync.handleRemoteNotification(msg.version);
       }
     } catch {
       /* ignore */
@@ -183,4 +204,9 @@ export function stopSyncWs(): void {
     noteChangeTimer = null;
   }
   pendingNoteChanges.clear();
+  // 重连后的全量对账定时器同样清：stop 后不该再拉旧 server
+  if (reconcileTimer !== null) {
+    clearTimeout(reconcileTimer);
+    reconcileTimer = null;
+  }
 }

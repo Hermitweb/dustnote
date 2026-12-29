@@ -5,6 +5,7 @@
  */
 
 import type { ReactNode, CSSProperties } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from '@tarojs/components';
 // 必须在任何加密操作前先注入安全随机源（微信小程序无 WebCrypto）
 import './lib/crypto-polyfill';
@@ -14,15 +15,33 @@ import { AuthProvider } from './state/auth';
 import { useThemeStore, applyTheme, systemTheme } from './state/theme';
 import { auroraBase } from './lib/theme-chrome';
 import ConflictDialog from './components/ConflictDialog';
+import ForceUpdateGate from './components/ForceUpdateGate';
 import { useModeStore } from './lib/mode-store';
 import { useAuthStore } from './state/auth';
 import { flushOfflineQueue } from './lib/offline-queue';
+import { enqueueDiagEvent, flushDiagnostics } from './lib/diagnostics';
+import { checkUpdateOnce, resetUpdateCache } from './lib/update-check';
+import { clearForceUpdate, getForceUpdateInfo, subscribeForceUpdate } from './lib/force-update';
 import { readAutolockMinutes } from './lib/autolock';
 import { t } from './lib/i18n';
 import './app.scss';
 
 function App({ children }: { children?: ReactNode }) {
   const theme = useThemeStore((s) => s.theme);
+  const authState = useAuthStore((s) => s.authState);
+  const mode = useModeStore((s) => s.mode);
+  const [forceUpdate, setForceUpdate] = useState(getForceUpdateInfo());
+  useEffect(() => subscribeForceUpdate(() => setForceUpdate(getForceUpdateInfo())), []);
+  useEffect(() => {
+    if (authState === 'unlocked' && mode === 'online') {
+      void checkUpdateOnce();
+    }
+  }, [authState, mode]);
+  const retryForceUpdate = () => {
+    resetUpdateCache();
+    clearForceUpdate();
+    void checkUpdateOnce(true);
+  };
 
   // 液态玻璃极光背景：改用内联样式渲染（Taro 的 `page` 令牌与 ::before 简写在 H5
   // 会被 postcss 丢弃，内联不受影响）。页面根 .taro_page 已在 app.scss 设透明。
@@ -52,6 +71,9 @@ function App({ children }: { children?: ReactNode }) {
     // 全局 JS 错误兜底：防止未捕获异常导致白屏
     Taro.onError((err) => {
       console.error('[DustNote] 全局错误:', err);
+      const e = err as { message?: string; stack?: string } | undefined;
+      // error-text-scope: payload —— 诊断上报载荷
+      enqueueDiagEvent('error', e?.message ?? String(err ?? ''), e?.stack);
       Taro.showToast({ title: t('app.error_toast'), icon: 'none', duration: 2000 });
     });
 
@@ -62,6 +84,9 @@ function App({ children }: { children?: ReactNode }) {
       const errMsg = typeof reason === 'string' ? reason : (reason as { errMsg?: string })?.errMsg;
       if (errMsg && /cancel/.test(errMsg)) return;
       console.error('[DustNote] 未捕获的异步错误:', reason ?? res);
+      const e = reason as { message?: string; stack?: string } | undefined;
+      // error-text-scope: payload —— 诊断上报载荷
+      enqueueDiagEvent('rejection', e?.message ?? String(reason ?? res ?? ''), e?.stack);
     });
 
     // 页面不存在兜底（路由配置错误或分包加载失败时触发）
@@ -106,6 +131,9 @@ function App({ children }: { children?: ReactNode }) {
       hiddenAt = Date.now();
     });
     Taro.onAppShow?.(() => {
+      // 回前台补投诊断队列
+      const { mode: m } = useModeStore.getState();
+      if (m === 'online') void flushDiagnostics();
       if (!hiddenAt) return;
       const min = readAutolockMinutes();
       const { initialized } = useModeStore.getState();
@@ -133,6 +161,8 @@ function App({ children }: { children?: ReactNode }) {
       const { authState } = useAuthStore.getState();
       if (mode === 'online' && authState === 'unlocked') {
         void flushOfflineQueue().catch(() => undefined);
+        void flushDiagnostics();
+        void checkUpdateOnce();
       }
     }, 3000);
 
@@ -170,6 +200,7 @@ function App({ children }: { children?: ReactNode }) {
       <View style={{ position: 'relative', zIndex: 1 }}>
         {children}
         <ConflictDialog />
+        {forceUpdate ? <ForceUpdateGate info={forceUpdate} onRetry={retryForceUpdate} /> : null}
       </View>
     </AuthProvider>
   );

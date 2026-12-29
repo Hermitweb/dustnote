@@ -55,7 +55,7 @@
           <span
             class="mono hidden rounded-full border border-surface-border px-2.5 py-1 text-[11px] text-text-muted sm:inline-block"
             data-slot="version"
-            >v2.5.55</span
+            >v2.5.56</span
           >
           <a
             class="rounded-lg bg-accent px-3.5 py-2 text-[13px] font-medium text-accent-on no-underline hover:bg-accent-hover"
@@ -278,7 +278,7 @@
             </div>
             <p class="m-0 text-[13.5px] text-text-muted">
               TipTap 富文本、任务清单、代码块、图片粘贴、标签 / 文件夹 / 回收站 /
-              模板、全文检索与批量操作，中英双语。
+              模板、笔记历史版本、全文检索、侧栏拖拽排序与批量操作，中英双语。
             </p>
           </article>
           <article class="glass-2 rounded-[14px] p-5">
@@ -298,7 +298,7 @@
               ><span class="text-[14.5px] font-semibold">可控的公开分享</span>
             </div>
             <p class="m-0 text-[13.5px] text-text-muted">
-              分享链接可设密码、有效期与查看上限；解锁失败会锁定，公开访问独立限流，免得自托管实例被人当公开接口刷。
+              分享链接可设密码与有效期；解锁失败会锁定，公开访问独立限流，免得自托管实例被人当公开接口刷。
             </p>
           </article>
           <article class="glass-2 rounded-[14px] p-5">
@@ -318,8 +318,8 @@
               ><span class="text-[14.5px] font-semibold">账号加固</span>
             </div>
             <p class="m-0 text-[13.5px] text-text-muted">
-              TOTP 二步验证、恢复码、按设备会话列表与撤销；access token 短时效，refresh token 走
-              httpOnly + SameSite=strict。
+              TOTP 二步验证、恢复码、按设备会话列表与撤销；access token 短时效，Web 端 refresh token 走
+              httpOnly + SameSite=strict，移动端/小程序存系统安全存储并走 X-Refresh-Token 头续签。
             </p>
           </article>
           <article class="glass-2 rounded-[14px] p-5">
@@ -340,7 +340,7 @@
             </div>
             <p class="m-0 text-[13.5px] text-text-muted">
               加密、同步、存储与状态机沉到 client-core，Web / 桌面 / Android / 小程序 / H5
-              共用一套语义，避免各端漂移。
+              共用一套语义，字体与密度四端统一；Android 支持 JS 包热更新与原生指纹门控。
             </p>
           </article>
         </div>
@@ -396,7 +396,7 @@
             <li class="fact">派生参数随账号记录：历史 Argon2id 账号与新 PBKDF2 账号并存可解锁</li>
             <li class="fact">AAD 绑定 noteId 与 userId：密文挪用到别的记录会认证失败</li>
             <li class="fact">
-              凭据不落地：access token 短时效，refresh 走 httpOnly + SameSite=strict
+              凭据最小暴露：access token 短时效；refresh token Web 端走 httpOnly + SameSite=strict，移动端/小程序存系统安全存储
             </li>
             <li class="fact">首屏零第三方请求：不加载外部字体、统计或徽章图片</li>
           </ul>

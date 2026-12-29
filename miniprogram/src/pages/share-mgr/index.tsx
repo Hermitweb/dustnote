@@ -252,11 +252,14 @@ export default function Shares() {
         <ScrollView
           scrollY
           className="flex-1"
+          enhanced
+          enablePassive
+          scrollAnchoring
           refresherEnabled
           refresherTriggered={refreshing}
           onRefresherRefresh={() => void onPullRefresh()}
         >
-          {loading && <View className="loading">{t('common.loading')}</View>}
+          {loading && shares.length === 0 && <View className="loading">{t('common.loading')}</View>}
           {!loading && shares.length === 0 && (
             <StatePlate illust="plain" tone="guide" title={t('share_mgr.empty')} />
           )}

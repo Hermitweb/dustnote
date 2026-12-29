@@ -51,7 +51,7 @@ export const SECURITY_FACTS = [
   '明文不出设备：加解密只在客户端完成，服务端只搬密文',
   '派生参数随账号记录：历史 Argon2id 账号与新 PBKDF2 账号并存可解锁',
   'AAD 绑定 noteId 与 userId：密文挪用到别的记录会认证失败',
-  '凭据不落地：access token 短时效，refresh 走 httpOnly + SameSite=strict',
+  '凭据最小暴露：access token 短时效；refresh token Web 端走 httpOnly + SameSite=strict，移动端/小程序存系统安全存储',
   '首屏零第三方请求：不加载外部字体、统计或徽章图片',
 ];
 

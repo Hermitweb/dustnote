@@ -362,7 +362,8 @@ describe('其余端点契约', () => {
       'DELETE /tags/g1',
       'PATCH /preferences',
     ]);
-    expect(calls[5]?.body).toEqual({ name: 'T', color: null });
+    // 服务端 TagSchema.color 是可选的正则字符串，不接受显式 null → 无颜色时省略
+    expect(calls[5]?.body).toEqual({ name: 'T' });
     expect(calls[6]?.body).toBeUndefined();
   });
 

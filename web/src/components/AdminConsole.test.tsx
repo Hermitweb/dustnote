@@ -34,6 +34,7 @@ const m = vi.hoisted(() => {
     AdminApiError,
     get: vi.fn(),
     post: vi.fn(),
+    patch: vi.fn(),
     del: vi.fn(),
     getText: vi.fn(),
     download: vi.fn(),
@@ -141,7 +142,13 @@ const m = vi.hoisted(() => {
 });
 
 vi.mock('../lib/admin-api', () => ({
-  createAdminApi: () => ({ get: m.get, post: m.post, del: m.del, getText: m.getText }),
+  createAdminApi: () => ({
+    get: m.get,
+    post: m.post,
+    patch: m.patch,
+    del: m.del,
+    getText: m.getText,
+  }),
   downloadBackup: m.download,
   loadAdminToken: m.loadAdminToken,
   saveAdminToken: m.saveAdminToken,
@@ -184,6 +191,15 @@ function routeGet(): void {
     if (path === '/overview') return m.overview;
     if (path === '/backups') return m.backupList;
     if (path === '/users') return { users: m.users };
+    if (path.endsWith('/client-state')) {
+      return {
+        version: 1,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        updatedBy: 'dev-a',
+        settings: { allowScreenshot: true },
+        state: { openNoteId: 'note-1', editing: false },
+      };
+    }
     if (path.startsWith('/users/')) return m.userDetail;
     if (path === '/shares') return { shares: m.shares };
     // 服务端返回的是包裹对象（{events,count}），不是裸数组——
@@ -224,6 +240,7 @@ describe('AdminConsole', () => {
   beforeEach(() => {
     m.get.mockReset();
     m.post.mockReset();
+    m.patch.mockReset();
     m.del.mockReset();
     m.getText.mockReset();
     m.download.mockReset();
@@ -234,6 +251,7 @@ describe('AdminConsole', () => {
     otaStatus = otaReady;
     routeGet();
     m.post.mockResolvedValue({ ok: true });
+    m.patch.mockResolvedValue({ ok: true });
     m.del.mockResolvedValue({ ok: true });
   });
 

@@ -18,6 +18,7 @@ import type {
   CreateNoteInput,
   UpdateNoteInput,
   CreateFolderInput,
+  UpdateFolderInput,
   BackupPayload,
   NoteRow,
   Folder,
@@ -161,6 +162,29 @@ export class LocalRepository implements DataRepository {
     const depth = parent ? (parent.depth ?? 1) + 1 : 1;
     const branch = parent ? (parent.branch ?? null) : null;
     const next = folders.map((f) => (f.id === id ? { ...f, parentId, depth, branch } : f));
+    await set(KEYS.folders, next);
+  }
+
+  async updateFolder(id: string, patch: UpdateFolderInput): Promise<void> {
+    const folders = (await get<Folder[]>(KEYS.folders)) ?? [];
+    const target = folders.find((f) => f.id === id);
+    if (!target) return;
+    const isTop = (target.parentId ?? null) === null;
+    const next = folders.map((f) => {
+      if (f.id === id) {
+        return {
+          ...f,
+          name: patch.name ?? f.name,
+          icon: patch.icon !== undefined ? patch.icon : f.icon,
+          sortOrder: patch.sortOrder !== undefined ? patch.sortOrder : f.sortOrder,
+          branch: isTop && patch.branch !== undefined ? patch.branch : f.branch,
+        };
+      }
+      if (isTop && patch.branch !== undefined && f.parentId === id) {
+        return { ...f, branch: patch.branch };
+      }
+      return f;
+    });
     await set(KEYS.folders, next);
   }
 

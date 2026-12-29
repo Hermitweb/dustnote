@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStore } from './store';
-import type { NoteRow } from './store';
+import type { NoteRow, NotePlaintext } from './store';
 import { SearchIndex, type SearchHit } from './search';
 import { toast } from './toast';
 import { UNFILED_ID } from './store-types';
@@ -56,9 +56,29 @@ export function useNoteScope() {
   const isUnfiledScope = selectedFolderId === UNFILED_ID;
 
   /* ---------- 全文搜索索引（E2EE 下服务端读不到密文，只能客户端建索引） ---------- */
+  /* 增量维护（性能）：notesPlain 每次保存/同步都是新 Map，按对象引用 diff——
+     变了的（或新增/删除的）条目单独 update/remove，未变的复用既有倒排。
+     全量 rebuild 意味着每保存一条笔记就把整个库重新分词一遍（O(全库)），
+     千条库下这是输入卡顿的直接来源。 */
   const searchIndex = useRef(new SearchIndex());
+  const indexedPlain = useRef<Map<string, NotePlaintext> | null>(null);
   useEffect(() => {
-    searchIndex.current.rebuild(notesPlain);
+    const idx = searchIndex.current;
+    const prev = indexedPlain.current;
+    if (!prev) {
+      // 冷启动（首挂载）：唯一一次全量建索引
+      idx.rebuild(notesPlain);
+      indexedPlain.current = notesPlain;
+      return;
+    }
+    // diff：新增或引用变化的 → update；消失的 → remove
+    for (const [id, pt] of notesPlain) {
+      if (prev.get(id) !== pt) idx.update(id, pt);
+    }
+    for (const id of prev.keys()) {
+      if (!notesPlain.has(id)) idx.remove(id);
+    }
+    indexedPlain.current = notesPlain;
   }, [notesPlain]);
 
   const searchResult = useMemo((): {

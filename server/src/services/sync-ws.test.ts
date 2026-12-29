@@ -29,7 +29,13 @@ vi.mock('../logger.js', () => ({
   },
 }));
 
-import { setupSyncWss, closeWss, broadcastNoteChanged, broadcastShareChanged } from './sync-ws.js';
+import {
+  setupSyncWss,
+  closeWss,
+  broadcastNoteChanged,
+  broadcastShareChanged,
+  broadcastStateChanged,
+} from './sync-ws.js';
 
 const USER = 'u-ws';
 const USER2 = 'u2-ws';
@@ -323,6 +329,28 @@ describe('sync-ws 广播', () => {
   it('无连接的用户 → broadcast 安全 no-op', () => {
     expect(() => broadcastNoteChanged('no-such-user', { id: 'x', op: 'create' })).not.toThrow();
     expect(() => broadcastShareChanged('no-such-user', { id: 'x', op: 'revoke' })).not.toThrow();
+    expect(() =>
+      broadcastStateChanged('no-such-user', { version: 1, updatedAt: 'x', updatedBy: 'dev-a' })
+    ).not.toThrow();
+  });
+
+  it('subscribe state 后广播 state_changed → 收到版本/来源', async () => {
+    const sub1 = nextMessage(ws1, (m) => m.type === 'subscribed');
+    ws1.send(JSON.stringify({ type: 'subscribe', channels: ['state'] }));
+    await sub1;
+    const m = nextMessage(ws1, (m) => m.type === 'state_changed');
+    broadcastStateChanged(USER, {
+      version: 3,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      updatedBy: 'dev-a',
+    });
+    const got = await m;
+    expect(got).toMatchObject({
+      type: 'state_changed',
+      version: 3,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      updatedBy: 'dev-a',
+    });
   });
 });
 

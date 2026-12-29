@@ -116,7 +116,7 @@ docker compose -f docker-compose.ghcr.yml up -d
 # 更新：查 GitHub 最新 release → 改 .env → pull → 重建 → 校验 health 版本
 bash deploy/update-ghcr.sh
 bash deploy/update-ghcr.sh --check     # 只看有没有新版本
-bash deploy/update-ghcr.sh 2.5.55      # 指定版本（回滚也用它）
+bash deploy/update-ghcr.sh 2.5.56      # 指定版本（回滚也用它）
 ```
 
 - 镜像由 `.github/workflows/docker-image.yml` 在 tag 推送时构建（amd64 + arm64），
@@ -145,8 +145,8 @@ bash deploy/update-ghcr.sh 2.5.55      # 指定版本（回滚也用它）
    占位值会被服务端拒绝启动）
 
    ```ini
-   IMAGE_TAG=2.5.55
-   SERVER_VERSION=2.5.55
+   IMAGE_TAG=2.5.56
+   SERVER_VERSION=2.5.56
    PORT_BIND=127.0.0.1
    PORT=8080
    WEB_ORIGIN=https://napi.iniess.cn
@@ -154,7 +154,7 @@ bash deploy/update-ghcr.sh 2.5.55      # 指定版本（回滚也用它）
    BACKUP_ENCRYPTION_KEY=
    TRUST_PROXY=1
    LOG_LEVEL=info
-   RECOMMENDED_CLIENT_VERSION=2.5.55
+   RECOMMENDED_CLIENT_VERSION=2.5.56
    ```
 
 5. 勾选「拉取镜像」，创建后启动

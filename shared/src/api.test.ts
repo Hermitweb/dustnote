@@ -154,6 +154,15 @@ describe('ApiClient', () => {
       const init = f.mock.calls[0]![1] as { method: string };
       expect(init.method).toBe(expected);
     });
+
+    it('delete 支持 JSON body（DELETE /account {confirm:true}）', async () => {
+      const f = mockFetch({ body: '{"ok":true}' });
+      const c = new ApiClient({ ...baseOpts, fetch: f });
+      await c.delete('/account', { confirm: true });
+      const init = f.mock.calls[0]![1] as { method: string; body?: string };
+      expect(init.method).toBe('DELETE');
+      expect(init.body).toBe('{"confirm":true}');
+    });
   });
 
   describe('URL 拼接', () => {

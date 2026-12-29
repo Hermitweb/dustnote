@@ -54,7 +54,17 @@ export interface AdminApi {
   /** 纯文本响应（如 Prometheus /metrics），走 JSON 解析会失败 */
   getText(path: string): Promise<string>;
   post<T>(path: string, body?: unknown): Promise<T>;
+  patch<T>(path: string, body?: unknown): Promise<T>;
   del<T>(path: string, body?: unknown): Promise<T>;
+}
+
+/** 用户跨端功能配置/操作状态（GET/PATCH /admin/users/:id/client-state） */
+export interface AdminClientState {
+  version: number;
+  updatedAt: string | null;
+  updatedBy: string;
+  settings: Record<string, string | number | boolean | null>;
+  state: Record<string, string | number | boolean | null>;
 }
 
 /** 非 2xx：优先用服务端 error/message，否则回落到状态码语义 */
@@ -106,6 +116,11 @@ export function createAdminApi(apiBase: string, token: string): AdminApi {
       call(
         path,
         body === undefined ? { method: 'POST' } : { method: 'POST', body: JSON.stringify(body) }
+      ) as Promise<T>,
+    patch: <T>(path: string, body?: unknown): Promise<T> =>
+      call(
+        path,
+        body === undefined ? { method: 'PATCH' } : { method: 'PATCH', body: JSON.stringify(body) }
       ) as Promise<T>,
     del: <T>(path: string, body?: unknown): Promise<T> =>
       call(

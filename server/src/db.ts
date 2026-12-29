@@ -107,6 +107,15 @@ export function getDb(): DatabaseType {
   db.pragma('foreign_keys = ON');
   db.pragma('synchronous = NORMAL');
   db.pragma('busy_timeout = 5000');
+  // ── 查询延迟调优（单机自托管模型，单进程独占库）──
+  // cache_size：默认 2MB 太小，大库下列表/游标分页会反复触碰 B-tree 上层页。
+  // 64MB 对「单用户全部笔记」的索引热集绰绰有余，换几 MB 常驻内存换毫秒级查询。
+  db.pragma('cache_size = -65536'); // 负数 = KB 单位（64MB）
+  // mmap_size：把库文件映射进进程地址空间，读路径绕过 read() 拷贝与页缓存双层。
+  // better-sqlite3 的 mmap 与其事务写入兼容（WAL 下读不阻塞写）。
+  db.pragma('mmap_size = 268435456'); // 256MB，超出的尾部退回常规读
+  // temp_store：游标分页排序走内存而非临时文件，省一次磁盘往返
+  db.pragma('temp_store = MEMORY');
   /**
    * 空闲页改为增量回收（性能调度）：`auto_vacuum=INCREMENTAL` 之后，维护只做
    * 有界的 `PRAGMA incremental_vacuum(N)`，而不必定期全量 `VACUUM`——后者要

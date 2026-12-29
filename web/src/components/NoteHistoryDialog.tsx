@@ -187,6 +187,13 @@ export function NoteHistoryDialog({ noteId, currentVersion, onClose }: NoteHisto
         throw new Error(data.message ?? data.error ?? r.statusText);
       }
       setSuccess(t('history.restore_success'));
+      // 同步本地 store（notes/notesPlain/version）：恢复端点只返回新版本号，
+      // 不拉回新密文的话编辑器仍停在旧内容与旧 version，紧接着的保存会带着
+      // 旧 version 409 自愈把本地旧明文重新写回，覆盖刚恢复的快照。
+      await useStore
+        .getState()
+        .applyRemoteNoteChanges([[noteId, 'update']])
+        .catch(() => undefined);
       // 刷新版本列表（恢复操作本身也会产生一个新快照）
       refreshTimerRef.current = setTimeout(() => void fetchVersions(), 500);
     } catch (err) {

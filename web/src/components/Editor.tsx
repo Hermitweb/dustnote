@@ -32,6 +32,7 @@ import {
 } from '../lib/slash-commands';
 import { storeImage } from '../lib/image-store';
 import { toast } from '../lib/toast';
+import { clientStateSync, useClientState } from '../lib/client-state-sync';
 const NoteHistoryDialog = lazy(() =>
   import('./NoteHistoryDialog').then((m) => ({ default: m.NoteHistoryDialog }))
 );
@@ -92,6 +93,8 @@ export function Editor() {
   const saveAsTemplate = useStore((s) => s.saveAsTemplate);
   const notesPlain = useStore((s) => s.notesPlain);
   const selectNote = useStore((s) => s.selectNote);
+  // 跨端操作状态（服务端 /client-state）：编辑态双向同步
+  const clientState = useClientState();
 
   // 反向链接索引:per-note 结果用 WeakMap 缓存(以明文对象为键)——
   // 每次自动保存只有当前笔记对象新建,其余笔记直接命中缓存,
@@ -455,6 +458,29 @@ export function Editor() {
     // 依赖只跟笔记 id：openNoteInEdit 是一次性标记，进依赖会在复位后把编辑态冲回预览
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note?.id]);
+
+  // 跨端操作状态：本端编辑态变化 → 立即上传（其他端据此同步「正在编辑的笔记」）
+  useEffect(() => {
+    if (!note?.id) return;
+    const isEditing = mode === 'edit' || mode === 'split' || mode === 'wysiwyg';
+    clientStateSync.setState({
+      openNoteId: note.id,
+      editingNoteId: isEditing ? note.id : null,
+      editing: isEditing,
+    });
+  }, [note?.id, mode]);
+
+  // 远端操作状态：其他端（或服务端管理台）切换编辑态 → 同步本端编辑器模式
+  useEffect(() => {
+    if (!note?.id || viewMode === 'trash') return;
+    if (clientState.updatedBy === getDeviceId()) return;
+    if (clientState.state.openNoteId !== note.id) return;
+    if (typeof clientState.state.editing !== 'boolean') return;
+    const wantEdit = clientState.state.editing;
+    const isEditing = mode === 'edit' || mode === 'split' || mode === 'wysiwyg';
+    if (wantEdit && !isEditing) setMode('split');
+    else if (!wantEdit && isEditing) setMode('preview');
+  }, [clientState, note?.id, mode, viewMode]);
 
   // 防抖自动保存（回收站笔记不自动保存）
   const autoSave = useCallback(() => {

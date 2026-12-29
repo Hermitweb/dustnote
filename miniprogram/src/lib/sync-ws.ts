@@ -14,6 +14,7 @@ import { createDeviceIdStore } from '@dustnote/client-core';
 import { useModeStore } from './mode-store';
 import { useAuthStore, APP_VERSION } from '../state/auth';
 import { flushOfflineQueue } from './offline-queue';
+import { clientStateSync, startClientStateSync, stopClientStateSync } from './client-state-sync';
 
 // 统一设备 ID：缺失即生成 UUIDv4 并持久化（修复此前只读不写、缺省返回空串导致
 // 按设备撤销/灰度分流失效的问题，审计 ARCH-R03）
@@ -83,10 +84,14 @@ function bindTask(t: Taro.SocketTask): void {
       .catch(() => undefined)
       .finally(() => {
         try {
-          t.send({ data: JSON.stringify({ type: 'subscribe', channels: ['notes', 'shares'] }) });
+          t.send({
+            data: JSON.stringify({ type: 'subscribe', channels: ['notes', 'shares', 'state'] }),
+          });
         } catch {
           /* ignore */
         }
+        // 重连后对账跨端配置/操作状态（有待上传先上传，否则拉取最新）
+        clientStateSync.resume();
         scheduleReload();
       });
   });
@@ -97,12 +102,16 @@ function bindTask(t: Taro.SocketTask): void {
         type?: string;
         noteId?: string;
         shareId?: string;
+        version?: number;
       };
       if (
         (msg.type === 'note_changed' && msg.noteId) ||
         (msg.type === 'share_changed' && msg.shareId)
       ) {
         scheduleReload();
+      } else if (msg.type === 'state_changed') {
+        // 其他端/服务端修改了功能开关或操作状态：立即拉取（有 pending 则先上传）
+        clientStateSync.handleRemoteNotification(msg.version);
       }
     } catch {
       /* ignore */
@@ -130,6 +139,8 @@ export function startSyncWs(): void {
   const token = useAuthStore.getState().accessToken;
   const { serverUrl } = useModeStore.getState();
   if (!token || !serverUrl) return;
+  // 跨端配置/操作状态同步：与 WS 同生命周期（解锁启动、锁定停止）
+  void startClientStateSync();
 
   let t: Taro.SocketTask | null = null;
   try {
@@ -162,6 +173,7 @@ export function startSyncWs(): void {
 }
 
 export function stopSyncWs(): void {
+  stopClientStateSync();
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;

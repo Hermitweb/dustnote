@@ -74,6 +74,8 @@ export interface AuthSlice {
   unlock: (password: string, totpCode?: string) => Promise<void>;
   recover: (recoveryCode: string, newPassword: string) => Promise<void>;
   changePassword: (masterPassword: string, newPassword: string) => Promise<void>;
+  /** 联机模式轮换恢复码：生成新恢复码并 rewrap（旧恢复码立即失效） */
+  rotateRecoveryCode: () => Promise<string>;
   lock: () => void;
   /**
    * 主动登出（技术债清理）：通知服务端清空本设备的 refresh token,清本地
@@ -425,6 +427,24 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
       },
     });
     set({ serverSalt: toBase64(newPwSalt), wrappedMasterKey: wrappedPw } as Partial<StoreState>);
+  },
+
+  async rotateRecoveryCode(): Promise<string> {
+    const { mode, masterKey } = get();
+    if (mode !== 'online') throw new Error(i18n.t('templates.online_only'));
+    if (!masterKey) throw new Error(i18n.t('common.not_unlocked'));
+    const recoveryCode = generateRecoveryCode();
+    const rcSalt = randomBytes(16);
+    const rc = await deriveSecretsInWorker(normalizeRecoveryCode(recoveryCode), rcSalt);
+    const wrapped = await wrapKey(rc.kek, masterKey);
+    await api().post('/auth/rewrap', {
+      recovery: {
+        authKey: toBase64(rc.authKey),
+        salt: toBase64(rcSalt),
+        wrappedMasterKey: wrapped,
+      },
+    });
+    return recoveryCode;
   },
 
   lock(): void {

@@ -21,6 +21,8 @@ export interface EncryptedBlob {
   n: string;
   /** 密文（base64，已包含认证标签） */
   c: string;
+  /** AAD 标记：1 = 使用 noteId||userId 作为附加认证数据（与 crypto.Ciphertext.a 对齐） */
+  a?: number;
 }
 
 /** 服务端 ↔ 客户端传输的笔记密文行 */
@@ -94,30 +96,28 @@ export interface Share {
   viewCount: number;
   /** 是否已吊销 */
   revoked: boolean;
+  /** 主人 masterKey 包装的 shareKey（GET /shares 返回，供换设备还原链接） */
+  wrappedShareKey?: EncryptedBlob | string;
 }
 
-export interface UserPreferences {
-  theme:
-    | 'mint-dawn'
-    | 'mist-blue'
-    | 'dusk-forest'
-    | 'caramel-warm'
-    | 'sakura-pink'
-    | 'minimal-white'
-    | 'liquid-glass';
-  mode: 'light' | 'dark' | 'auto';
-  font: FontOption;
-  density: DensityOption;
-  autoLockMinutes: number;
-  language: 'zh-CN' | 'zh-TW' | 'en';
-}
+/** @deprecated 使用 Preferences（服务端 /preferences 的字段口径） */
+export type UserPreferences = Preferences;
 
+/**
+ * 登录设备（GET /devices 响应项）
+ *
+ * 服务端只返回指纹末 4 位（fingerprintSuffix），不返回完整指纹。
+ */
 export interface Device {
   id: DeviceId;
   name: string;
   platform: 'web' | 'desktop' | 'android' | 'ios' | 'miniprogram';
-  /** 设备指纹哈希 */
-  fingerprint: string;
+  /** 服务端只返回指纹末 4 位，避免泄露完整指纹 */
+  fingerprintSuffix: string;
+  /** 是否当前设备（不能吊销，走登出） */
+  isCurrent: boolean;
+  /** 是否仍有有效 refresh token（可被吊销） */
+  hasRefreshToken: boolean;
   lastActiveAt: string;
   createdAt: string;
 }

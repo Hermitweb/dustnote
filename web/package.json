@@ -1,6 +1,6 @@
 {
   "name": "@dustnote/web",
-  "version": "2.5.55",
+  "version": "2.5.56",
   "private": true,
   "description": "DustNote Web 客户端",
   "type": "module",
@@ -13,11 +13,12 @@
     "./mode-store": "./src/lib/mode-store.ts",
     "./device": "./src/lib/device.ts",
     "./theme": "./src/lib/theme.ts",
+    "./error-reporter": "./src/lib/error-reporter.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && node ../scripts/esbuild-binary.mjs vite build",
+    "build": "tsc -b && node ../scripts/esbuild-binary.mjs vite build && node ../scripts/gen-precompressed.mjs dist",
     "preview": "vite preview --port 4173",
     "typecheck": "tsc -b --noEmit && tsc -p tsconfig.test.json --noEmit",
     "lint": "eslint src --ext .ts,.tsx",

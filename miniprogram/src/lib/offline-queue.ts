@@ -33,7 +33,7 @@ import { noteAad, type ApiException } from '@dustnote/shared';
 import { getApi, useAuthStore } from '../state/auth';
 import { conflictStore } from '../state/conflict-store';
 
-export type OfflineHttpMethod = 'PATCH' | 'POST';
+export type OfflineHttpMethod = 'PATCH' | 'POST' | 'DELETE';
 
 const QUEUE_KEY = 'dustnote:offline-queue';
 

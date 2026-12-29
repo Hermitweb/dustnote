@@ -65,3 +65,32 @@ describe('migration 19: normalize-remaining-timestamps', () => {
     db.close();
   });
 });
+
+describe('migration 23: client-state', () => {
+  const m23 = migrations.find((m) => m.id === 23);
+
+  it('存在且创建 client_state 表（幂等）+ schema_version=23', () => {
+    expect(m23).toBeTruthy();
+    const db = new Database(':memory:');
+    db.pragma('foreign_keys = ON');
+    for (const m of migrations) if (m.id !== 23) m.up(db);
+    expect(() => m23!.up(db)).not.toThrow();
+    expect(() => m23!.up(db)).not.toThrow();
+    const cols = db.prepare(`PRAGMA table_info('client_state')`).all() as Array<{ name: string }>;
+    expect(cols.map((c) => c.name)).toEqual(
+      expect.arrayContaining([
+        'user_id',
+        'version',
+        'settings_json',
+        'state_json',
+        'updated_by',
+        'updated_at',
+      ])
+    );
+    const meta = db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as {
+      value: string;
+    };
+    expect(meta.value).toBe('23');
+    db.close();
+  });
+});

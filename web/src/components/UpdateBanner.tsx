@@ -15,7 +15,12 @@ export function UpdateBanner({ result }: { result: CheckUpdateResult }) {
   const [dismissed, setDismissed] = useState(false);
   if (dismissed) return null;
 
-  const url = result.updateUrl ?? result.manifest?.latest?.artifacts?.web?.url;
+  // 服务端静态清单当前只产出 desktop/android 产物，web 平台没有 artifacts.web；
+  // 缺下载地址时回落 release 变更日志链接，避免 L2/L3 提示永远被 url 判空吞掉
+  const url =
+    result.updateUrl ??
+    result.manifest?.latest?.artifacts?.web?.url ??
+    result.manifest?.latest?.changelogUrl;
   if (!url) return null;
 
   const version = result.manifest?.latest?.version;

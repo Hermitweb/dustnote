@@ -623,6 +623,13 @@ page {
   color: var(--fg-muted);
   font-size: calc(26rpx * var(--mn-density));
 }
+/* 渐进渲染的「加载更多」兜底入口（onScrollToLower 未触发时可点） */
+.list-more {
+  padding: calc(28rpx * var(--mn-density));
+  text-align: center;
+  color: var(--fg-muted);
+  font-size: calc(24rpx * var(--mn-density));
+}
 
 /* ========== 笔记列表 ========== */
 .note-row {

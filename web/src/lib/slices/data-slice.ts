@@ -5,6 +5,8 @@
 import type { StateCreator } from 'zustand';
 import {
   type Template,
+  type Preferences,
+  type UpdateFolderInput,
   decryptString,
   PRESET_TEMPLATES,
   fillTemplatePlaceholders,
@@ -13,10 +15,13 @@ import {
   DEFAULT_FOLDER_NAME,
   INTRO_NOTE_TITLE,
   INTRO_NOTE_CONTENT,
+  normalizeFont,
+  normalizeDensity,
 } from '@dustnote/shared';
 import { encryptNote, decryptNote, parseEnvelope } from '@dustnote/client-core';
 import type { StoreState } from '../store';
 import type { NoteRow, NotePlaintext, Folder, ViewMode } from '../store-types';
+import { savePrefs } from '../store-types';
 import {
   isTransientNetworkError,
   runOrEnqueue,
@@ -27,6 +32,7 @@ import {
 import { randomUuid } from '../device';
 import { cacheFolders, loadCachedNotes, loadCachedFolders } from '../db';
 import i18n, { LANGUAGE_STORAGE_KEY } from '../i18n';
+import { applyTheme, applyTypography } from '../theme';
 import { toast } from '../toast';
 
 /**
@@ -84,6 +90,12 @@ export interface DataSlice {
 
   loadAll: () => Promise<void>;
   /**
+   * 增量同步（性能）：按 since 水位只拉服务端变化的行，与本地合并。
+   * 断线重连 / 定期对账用——替代全量 loadAll（整库传输 + 全库解密）的
+   * 高频路径。无本地数据（首次解锁）或异常时回退全量 loadAll。
+   */
+  syncSince: () => Promise<void>;
+  /**
    * WS 增量同步（技术债清理）：只拉取变化的单条笔记并合并,避免 note_changed
    * 广播触发全量 loadAll（整库拉取 + 全量解密）。取不到（404/网络异常）时
    * 回退全量 loadAll 兜底。
@@ -110,10 +122,15 @@ export interface DataSlice {
   setDragNoteId: (id: string | null) => void;
   createFolder: (
     name: string,
-    opts?: { parentId?: string | null; branch?: 'work' | 'personal' | null }
+    opts?: {
+      parentId?: string | null;
+      branch?: 'work' | 'personal' | null;
+      icon?: string | null;
+    }
   ) => Promise<string>;
   deleteFolder: (id: string) => Promise<void>;
   renameFolder: (id: string, name: string) => Promise<void>;
+  updateFolder: (id: string, patch: UpdateFolderInput) => Promise<void>;
   moveFolder: (id: string, parentId: string | null) => Promise<void>;
   /** 侧栏「手动排序」：按给定顺序重排同一父级下的文件夹（写回 sortOrder） */
   reorderFolders: (parentId: string | null, orderedIds: string[]) => Promise<void>;
@@ -122,6 +139,10 @@ export interface DataSlice {
   restoreNote: (id: string) => Promise<void>;
   loadTemplates: () => Promise<void>;
   saveAsTemplate: (name: string, plain: NotePlaintext) => Promise<void>;
+  updateTemplate: (
+    id: string,
+    patch: { name?: string; description?: string; icon?: string }
+  ) => Promise<void>;
   deleteTemplate: (id: string) => Promise<void>;
 }
 
@@ -130,6 +151,55 @@ export interface DataSlice {
  * 双份全量拉取+全库解密。
  */
 let loadAllInFlight: Promise<void> | null = null;
+
+/**
+ * 批量解密（性能）：逐条 await 是串行链，几百条笔记的启动解密成本 = N × 单条
+ * 耗时。crypto 原语（AES-GCM / HKDF）都是 CPU 型，分块并行把链式等待摊成
+ * 块内并发，实测数量级不变但墙钟时间近似除以块数。
+ * 解密失败的条目按既有口径落「解密失败」占位，不阻塞其余笔记。
+ */
+async function decryptRowsInParallel(
+  rows: NoteRow[],
+  prevNotes: Map<string, NoteRow>,
+  prevPlain: Map<string, NotePlaintext>,
+  masterKey: Uint8Array | null,
+  userId: string | null
+): Promise<Map<string, NotePlaintext>> {
+  const plain = new Map<string, NotePlaintext>();
+  const CHUNK = 24;
+  for (let i = 0; i < rows.length; i += CHUNK) {
+    const chunk = rows.slice(i, i + CHUNK);
+    // 块内并发，块间串行：避免一次提交几千个 Promise 挤爆微任务队列
+    await Promise.all(
+      chunk.map(async (n) => {
+        // 密文未变则复用明文（增量解密：把 O(全库) 解密降为 O(实际变化数)）
+        const prev = prevNotes.get(n.id);
+        if (prev && prev.ciphertext === n.ciphertext) {
+          const reused = prevPlain.get(n.id);
+          if (reused) {
+            plain.set(n.id, reused);
+            return;
+          }
+        }
+        if (masterKey) {
+          try {
+            const envelope = parseEnvelope(n.ciphertext);
+            plain.set(n.id, await decryptNote(masterKey, envelope, noteAad(n.id, userId ?? '')));
+            return;
+          } catch {
+            /* fall through to placeholder */
+          }
+        }
+        plain.set(n.id, {
+          title: i18n.t('history.decrypt_fail'),
+          content: '',
+          tags: [],
+        });
+      })
+    );
+  }
+  return plain;
+}
 
 export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set, get) => ({
   notes: new Map(),
@@ -167,20 +237,13 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
         }
         const masterKey = get().masterKey;
         if (masterKey) {
-          const plain = new Map<string, NotePlaintext>();
-          for (const n of snapshot.notes) {
-            try {
-              const envelope = parseEnvelope(n.ciphertext);
-              const pt = await decryptNote(masterKey, envelope, noteAad(n.id, get().userId ?? ''));
-              plain.set(n.id, pt);
-            } catch {
-              plain.set(n.id, {
-                title: i18n.t('history.decrypt_fail'),
-                content: '',
-                tags: [],
-              });
-            }
-          }
+          const plain = await decryptRowsInParallel(
+            snapshot.notes,
+            new Map(),
+            new Map(),
+            masterKey,
+            get().userId
+          );
           // 锁定中止:masterKey 已清零(自动锁屏/pagehide)则丢弃解密结果,
           // 避免锁定态下整库明文重新驻留内存
           if (!get().masterKey) return;
@@ -211,12 +274,18 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
         const a = api();
         // 游标分页循环（H3）：服务端单页上限 500,必须循环拉到 hasMore=false
         // 才算全量——此前单发一次请求,>500 条笔记时最旧的会从 UI 消失
-        const [firstPage, foldersRes, templatesRes] = await Promise.all([
+        const [firstPage, foldersRes, templatesRes, prefsRes] = await Promise.all([
           a.get<{ notes: NoteRow[]; hasMore?: boolean; nextCursor?: string | null }>(
             '/notes?includeDeleted=1'
           ),
           a.get<{ folders: Folder[] }>('/folders'),
           a.get<{ templates: Template[] }>('/templates'),
+          // 偏好设置跨设备同步：此前联机模式只 PATCH 不 GET，换设备后仍用本机默认值。
+          // 失败不阻塞主流程（返回 null 时保持本地偏好）；Promise.resolve 兼容测试桩
+          // 未实现该端点时返回 undefined 的情况。
+          Promise.resolve()
+            .then(() => a.get<Preferences>('/preferences'))
+            .catch(() => null),
         ]);
         let allNotes: NoteRow[] = firstPage.notes;
         let cursor: string | null = firstPage.nextCursor ?? null;
@@ -256,30 +325,35 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
           ],
         } as Partial<StoreState>);
 
+        // 服务端偏好合并（跨设备同步）：与单机分支 `{...local, ...snapshot}` 同一口径，
+        // 服务端为准；历史 font:'lxgw' 归一为 system 后立即生效（主题/排版/语言），
+        // 且只读不写——避免读路径再发 PATCH。
+        if (prefsRes) {
+          const merged = {
+            ...get().preferences,
+            ...prefsRes,
+            font: normalizeFont(prefsRes.font),
+            density: normalizeDensity(prefsRes.density),
+          };
+          savePrefs(merged);
+          set({ preferences: merged } as Partial<StoreState>);
+          applyTheme(merged.theme, merged.mode);
+          applyTypography(merged.font, merged.density);
+          if (prefsRes.language && prefsRes.language !== i18n.language) {
+            localStorage.setItem(LANGUAGE_STORAGE_KEY, prefsRes.language);
+            void i18n.changeLanguage(prefsRes.language);
+          }
+        }
+
         const masterKey = get().masterKey;
         if (masterKey) {
-          const plain = new Map<string, NotePlaintext>();
-          for (const n of notesRes.notes) {
-            const prev = prevNotes.get(n.id);
-            if (prev && prev.ciphertext === n.ciphertext) {
-              const reused = prevPlain.get(n.id);
-              if (reused) {
-                plain.set(n.id, reused);
-                continue;
-              }
-            }
-            try {
-              const envelope = parseEnvelope(n.ciphertext);
-              const pt = await decryptNote(masterKey, envelope, noteAad(n.id, get().userId ?? ''));
-              plain.set(n.id, pt);
-            } catch {
-              plain.set(n.id, {
-                title: i18n.t('history.decrypt_fail'),
-                content: '',
-                tags: [],
-              });
-            }
-          }
+          const plain = await decryptRowsInParallel(
+            notesRes.notes,
+            prevNotes,
+            prevPlain,
+            masterKey,
+            get().userId
+          );
           // 锁定中止:同上,防止锁后明文重新驻留
           if (!get().masterKey) return;
           set({ notesPlain: plain } as Partial<StoreState>);
@@ -306,6 +380,88 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
       loadAllInFlight = null;
     });
     return loadAllInFlight;
+  },
+
+  async syncSince(): Promise<void> {
+    const { mode, masterKey } = get();
+    // 单机模式没有服务端水位可对账；无本地数据（首次解锁/清缓存）时增量
+    // 没有合并基底,都回退全量 loadAll。
+    if (mode !== 'online' || get().notes.size === 0) {
+      await get().loadAll();
+      return;
+    }
+    // 水位：本地已知行的最大 serverUpdatedAt。服务端 `server_updated_at > since`
+    // 严格大于,因此 since 取当前最大值不会重复拉取已同步条目。
+    // 水位不持久化:下次会话首次走 loadAll 重建全量,幂等且无漂移风险。
+    let since = '';
+    for (const n of get().notes.values()) {
+      if (n.serverUpdatedAt > since) since = n.serverUpdatedAt;
+    }
+    if (!since) {
+      await get().loadAll();
+      return;
+    }
+
+    try {
+      const a = api();
+      // since 游标分页：变化集通常很小,多数情况一页即完
+      const changed: NoteRow[] = [];
+      let cursor: string | null = null;
+      for (let page = 0; page < 50; page++) {
+        const qs: string = `since=${encodeURIComponent(since)}${
+          cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
+        }`;
+        const res = await a.get<{
+          notes: NoteRow[];
+          hasMore?: boolean;
+          nextCursor?: string | null;
+        }>(`/notes?${qs}`);
+        changed.push(...res.notes);
+        cursor = res.nextCursor ?? null;
+        if (!cursor) break;
+      }
+      if (cursor) {
+        // 触顶即走全量兜底：增量语义损坏时不能拿截断集当真相
+        await get().loadAll();
+        return;
+      }
+
+      // 与本地合并：since 返回的行含 deleted_at（软删行也在变化集里）
+      const notes = new Map(get().notes);
+      const toDecrypt: NoteRow[] = [];
+      for (const row of changed) {
+        const prev = notes.get(row.id);
+        if (
+          prev &&
+          prev.ciphertext === row.ciphertext &&
+          prev.serverUpdatedAt === row.serverUpdatedAt
+        ) {
+          continue; // 密文与水位都没动,跳过
+        }
+        notes.set(row.id, row);
+        if (masterKey) toDecrypt.push(row);
+      }
+
+      const plain = new Map(get().notesPlain);
+      if (toDecrypt.length > 0) {
+        const decrypted = await decryptRowsInParallel(
+          toDecrypt,
+          new Map(),
+          new Map(),
+          masterKey,
+          get().userId
+        );
+        for (const [id, pt] of decrypted) plain.set(id, pt);
+      }
+
+      // 锁定中止：锁后不回写明文
+      if (!get().masterKey) return;
+      set({ notes, notesPlain: plain } as Partial<StoreState>);
+      void cacheNotesLocal(notes, plain, () => get().masterKey).catch(() => undefined);
+    } catch {
+      // 增量失败（网络/参数）：全量兜底,保证最终一致
+      await get().loadAll();
+    }
   },
 
   async applyRemoteNoteChanges(batch: Array<[string, string]>): Promise<void> {
@@ -1057,6 +1213,32 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
     set({ templates: [...get().templates, newTemplate] } as Partial<StoreState>);
   },
 
+  async updateTemplate(
+    id: string,
+    patch: { name?: string; description?: string; icon?: string }
+  ): Promise<void> {
+    const { mode } = get();
+    if (mode !== 'online') throw new Error(i18n.t('templates.online_only'));
+    const tpl = get().templates.find((t) => t.id === id);
+    if (!tpl) return;
+    if (tpl.isPreset) throw new Error(i18n.t('templates.preset_readonly'));
+    const body: { name?: string; description?: string; icon?: string } = {};
+    if (patch.name !== undefined) {
+      const name = patch.name.trim();
+      if (!name) throw new Error(i18n.t('templates.name_empty'));
+      body.name = name;
+    }
+    if (patch.description !== undefined) body.description = patch.description.trim();
+    if (patch.icon !== undefined) body.icon = patch.icon.trim() || '📄';
+    if (Object.keys(body).length === 0) return;
+    await api().patch(`/templates/${id}`, body);
+    set({
+      templates: get().templates.map((t) =>
+        t.id === id ? { ...t, ...body, updatedAt: new Date().toISOString() } : t
+      ),
+    } as Partial<StoreState>);
+  },
+
   async deleteTemplate(id: string): Promise<void> {
     const { mode } = get();
     if (mode !== 'online') throw new Error(i18n.t('templates.online_only'));
@@ -1069,7 +1251,11 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
 
   async createFolder(
     name: string,
-    opts?: { parentId?: string | null; branch?: 'work' | 'personal' | null }
+    opts?: {
+      parentId?: string | null;
+      branch?: 'work' | 'personal' | null;
+      icon?: string | null;
+    }
   ): Promise<string> {
     // F8：parentId 归一——陈旧/虚拟 id 会让单机模式（无 FK）落一个
     // parentId 指向不存在文件夹的孤儿,树渲染从 parentId=null 往下走,
@@ -1078,9 +1264,10 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
     const parent = parentId ? get().folders.find((f) => f.id === parentId) : undefined;
     const depth = parent ? (parent.depth ?? 1) + 1 : 1;
     const branch = parentId ? (parent?.branch ?? null) : (opts?.branch ?? null);
+    const icon = opts?.icon ?? null;
     const { mode, repository } = get();
     if (mode === 'standalone' && repository) {
-      const id = await repository.createFolder({ name, parentId, branch });
+      const id = await repository.createFolder({ name, parentId, branch, icon });
       set({
         folders: [
           ...get().folders,
@@ -1088,7 +1275,7 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
             id,
             name,
             parentId,
-            icon: null,
+            icon,
             sortOrder: get().folders.length,
             createdAt: new Date().toISOString(),
             depth,
@@ -1098,9 +1285,15 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
       } as Partial<StoreState>);
       return id;
     }
-    const body: { name: string; parentId: string | null; branch?: 'work' | 'personal' } = {
+    const body: {
+      name: string;
+      parentId: string | null;
+      branch?: 'work' | 'personal';
+      icon?: string | null;
+    } = {
       name,
       parentId,
+      icon,
     };
     if (branch) body.branch = branch;
     const r = await api().post<{ id: string }>('/folders', body);
@@ -1111,7 +1304,7 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
           id: r.id,
           name,
           parentId,
-          icon: null,
+          icon,
           sortOrder: 0,
           createdAt: new Date().toISOString(),
           depth,
@@ -1275,6 +1468,71 @@ export const createDataSlice: StateCreator<StoreState, [], [], DataSlice> = (set
     );
     if (!ok) set({ isOnline: false } as Partial<StoreState>);
     void cacheFolders(get().folders).catch(() => undefined);
+  },
+
+  async updateFolder(id: string, patch: UpdateFolderInput): Promise<void> {
+    const folders = get().folders;
+    const existing = folders.find((f) => f.id === id);
+    if (!existing) return;
+    const isTop = (existing.parentId ?? null) === null;
+    const body: Record<string, unknown> = {};
+    if (patch.name !== undefined) {
+      const trimmed = patch.name.trim();
+      if (!trimmed) throw new Error(i18n.t('sidebar.name_empty'));
+      body.name = trimmed;
+    }
+    if (patch.icon !== undefined) body.icon = patch.icon;
+    if (patch.branch !== undefined && isTop) body.branch = patch.branch;
+    if (patch.sortOrder !== undefined) body.sortOrder = patch.sortOrder;
+    if (Object.keys(body).length === 0) return;
+
+    const next = folders.map((f) => {
+      if (f.id === id) {
+        return {
+          ...f,
+          ...(body.name !== undefined ? { name: body.name as string } : {}),
+          ...(body.icon !== undefined ? { icon: patch.icon ?? null } : {}),
+          ...(body.branch !== undefined ? { branch: patch.branch ?? null } : {}),
+          ...(body.sortOrder !== undefined ? { sortOrder: patch.sortOrder as number } : {}),
+        };
+      }
+      // 顶层分支变更：子文件夹继承父分支
+      if (body.branch !== undefined && f.parentId === id) {
+        return { ...f, branch: patch.branch ?? null };
+      }
+      return f;
+    });
+
+    const { mode, repository } = get();
+    if (mode === 'standalone' && repository) {
+      if (repository.updateFolder) {
+        await repository.updateFolder(id, {
+          ...(body.name !== undefined ? { name: body.name as string } : {}),
+          ...(body.icon !== undefined ? { icon: patch.icon ?? null } : {}),
+          ...(body.branch !== undefined ? { branch: patch.branch ?? null } : {}),
+          ...(body.sortOrder !== undefined ? { sortOrder: patch.sortOrder as number } : {}),
+        });
+      } else {
+        if (body.name !== undefined) await repository.renameFolder(id, body.name as string);
+        if (body.branch !== undefined) await repository.moveFolder(id, null);
+        if (body.icon !== undefined || body.sortOrder !== undefined) {
+          // 旧 repository 无 updateFolder：写回本地快照由 state 承担
+        }
+      }
+      set({ folders: next } as Partial<StoreState>);
+      void cacheFolders(next).catch(() => undefined);
+      return;
+    }
+    set({ folders: next } as Partial<StoreState>);
+    const ok = await runOrEnqueue(
+      { method: 'PATCH', path: `/folders/${id}` },
+      async () => {
+        await api().patch(`/folders/${id}`, body);
+      },
+      () => get().refreshPendingCount()
+    );
+    if (!ok) set({ isOnline: false } as Partial<StoreState>);
+    void cacheFolders(next).catch(() => undefined);
   },
 
   async moveFolder(id: string, parentId: string | null): Promise<void> {

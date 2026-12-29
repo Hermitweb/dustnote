@@ -8,9 +8,9 @@ Generates:
 - Miniprogram logo (logo.png for UI)
 """
 
-from PIL import Image
 from pathlib import Path
-import shutil
+
+from PIL import Image
 
 SRC = Path(r"E:\workspace\dustnote\server\src\尘心笔记.webp")
 ROOT = Path(r"E:\workspace\dustnote")

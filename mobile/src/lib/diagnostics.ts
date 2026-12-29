@@ -197,3 +197,28 @@ export function flushDiagnostics(): Promise<void> {
 export function recordNetworkSignal(message: string): void {
   void enqueueDiagEvent('network', message).catch(() => undefined);
 }
+
+/** 服务端已上报的诊断事件（GET /diagnostics） */
+export interface ServerDiagnosticEvent {
+  id: number;
+  kind: string;
+  message: string;
+  stack: string | null;
+  platform: string;
+  client_version: string;
+  device_model: string | null;
+  os_version: string | null;
+  created_at: string;
+}
+
+/** 拉取当前用户上报到服务端的诊断事件（最新在前，最多 50 条） */
+export async function listServerDiagnostics(): Promise<ServerDiagnosticEvent[]> {
+  const r = await api.get<{ events: ServerDiagnosticEvent[] }>('/diagnostics');
+  return r.events ?? [];
+}
+
+/** 清除当前用户在服务端的全部诊断事件 */
+export async function clearServerDiagnostics(): Promise<number> {
+  const r = await api.delete<{ cleared: number }>('/diagnostics');
+  return r.cleared ?? 0;
+}

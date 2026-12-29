@@ -17,12 +17,14 @@
 
 ## 端点清单
 
-共 **82** 条路由：公开 38 条、需 access token 44 条。认证=公开 指不要求 access token，但仍受客户端头校验与限流约束。
+共 **86** 条路由：公开 40 条、需 access token 46 条。认证=公开 指不要求 access token，但仍受客户端头校验与限流约束。
 
 | 方法 | 路径 | 认证 | 所属路由 |
 | --- | --- | --- | --- |
 | GET | `/api/v1/account/export` | 需要 | accountRouter |
 | DELETE | `/api/v1/account` | 需要 | accountRouter |
+| GET | `/api/v1/admin/users/:id/client-state` | 公开 | adminClientStateRouter |
+| PATCH | `/api/v1/admin/users/:id/client-state` | 公开 | adminClientStateRouter |
 | GET | `/api/v1/admin/audit` | 公开 | adminRouter |
 | POST | `/api/v1/admin/backups/:name/restore` | 公开 | adminRouter |
 | POST | `/api/v1/admin/backups/:name/verify` | 公开 | adminRouter |
@@ -63,6 +65,8 @@
 | POST | `/api/v1/auth/setup` | 公开 | authRouter |
 | GET | `/api/v1/auth/status` | 公开 | authRouter |
 | POST | `/api/v1/auth/unlock` | 公开 | authRouter |
+| GET | `/api/v1/client-state` | 需要 | clientStateRouter |
+| PATCH | `/api/v1/client-state` | 需要 | clientStateRouter |
 | DELETE | `/api/v1/devices/:id` | 需要 | devicesRouter |
 | DELETE | `/api/v1/devices` | 需要 | devicesRouter |
 | GET | `/api/v1/devices` | 需要 | devicesRouter |
@@ -104,7 +108,7 @@
 | POST | `/api/v1/templates` | 需要 | templatesRouter |
 | GET | `/api/v1/update-manifest` | 公开 | updateManifestRouter |
 
-关于 docs/openapi.yaml：它当前描述 13 个 path 分组，与上表 82 条中的 20 条对得上。未覆盖部分是**已知缺口**：补齐要逐个核对真实响应体，凑数只会得到一份看起来完整的假文档。
+关于 docs/openapi.yaml：它当前描述 63 个 path 分组，与上表 86 条中的 86 条对得上。未覆盖部分是**已知缺口**：补齐要逐个核对真实响应体，凑数只会得到一份看起来完整的假文档。
 
 ## 错误响应
 

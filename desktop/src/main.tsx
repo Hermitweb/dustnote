@@ -3,12 +3,16 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import { isTauri, isProduction } from './lib/platform';
 import { initSentry, captureException, Sentry } from './lib/sentry';
+// 自托管错误上报（P0-4）：桌面入口独立于 web main.tsx，必须单独安装一次，
+// 否则桌面端未捕获错误/拒绝永远不会回传用户自己的服务器
+import { installErrorReporter } from '@dustnote/web/error-reporter';
 // 崩溃兜底在 React 之外渲染，直接吃 web 的 i18n 实例（与 store/App 同一份，避免二次 init）
 import i18n from '@dustnote/web/i18n';
 import './index.css';
 
 // Sentry 初始化（必须在 React 渲染之前；未配置 DSN 时为 no-op）
 initSentry();
+installErrorReporter();
 
 // 设置平台标识（供 CSS 选择器和 JS 判断使用）
 document.documentElement.dataset.platform = isTauri() ? 'desktop' : 'web';

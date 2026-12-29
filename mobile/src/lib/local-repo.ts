@@ -27,6 +27,7 @@ import type {
   CreateNoteInput,
   UpdateNoteInput,
   CreateFolderInput,
+  UpdateFolderInput,
   BackupPayload,
 } from '@dustnote/shared';
 import type { NoteRow, Folder, Tag, Preferences } from '@dustnote/shared';
@@ -256,6 +257,37 @@ export class LocalRepository implements DataRepository {
     const depth = parent ? (parent.depth ?? 1) + 1 : 1;
     const branch = parent ? (parent.branch ?? null) : null;
     const next = folders.map((f) => (f.id === id ? { ...f, parentId, depth, branch } : f));
+    await writeJSON(FOLDERS_KEY, next);
+  }
+
+  async updateFolder(id: string, patch: UpdateFolderInput): Promise<void> {
+    const folders = await readJSON<Folder[]>(FOLDERS_KEY, []);
+    const target = folders.find((f) => f.id === id);
+    if (!target) return;
+    const isTop = target.parentId === null;
+    const next = folders.map((f) => {
+      if (f.id === id) {
+        return {
+          ...f,
+          name: patch.name ?? f.name,
+          icon: patch.icon !== undefined ? patch.icon : f.icon,
+          sortOrder: patch.sortOrder !== undefined ? patch.sortOrder : f.sortOrder,
+          branch: isTop && patch.branch !== undefined ? patch.branch : f.branch,
+        };
+      }
+      // 顶层分支变更：子文件夹继承父分支
+      if (isTop && patch.branch !== undefined && f.parentId === id) {
+        return { ...f, branch: patch.branch };
+      }
+      return f;
+    });
+    await writeJSON(FOLDERS_KEY, next);
+  }
+
+  async reorderFolders(orderedIds: string[]): Promise<void> {
+    const folders = await readJSON<Folder[]>(FOLDERS_KEY, []);
+    const order = new Map(orderedIds.map((id, i) => [id, i]));
+    const next = folders.map((f) => (order.has(f.id) ? { ...f, sortOrder: order.get(f.id)! } : f));
     await writeJSON(FOLDERS_KEY, next);
   }
 

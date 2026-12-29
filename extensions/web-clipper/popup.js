@@ -25,7 +25,7 @@ import {
 } from './crypto.js';
 
 /** 客户端版本：服务端 version-check 会拿它比 minClientVersion，随发版 bump */
-const CLIENT_VERSION = '2.5.55';
+const CLIENT_VERSION = '2.5.56';
 const CLIENT_PLATFORM = 'web';
 const CLIENT_CHANNEL = 'stable';
 const DEVICE_NAME = 'DustNote Web Clipper';
@@ -34,7 +34,7 @@ const $ = (id) => document.getElementById(id);
 
 /** 持久化配置：只有服务器地址与设备 ID，绝不落主密码 / masterKey */
 const config = { serverUrl: '', deviceId: '' };
-/** 内存态会话：masterKey / accessToken 随弹窗关闭消失 */
+/** 内存态会话：masterKey / accessToken / refreshToken 随弹窗关闭消失 */
 let session = null;
 
 function showStatus(msg, type) {
@@ -80,12 +80,11 @@ function clientHeaders() {
   };
 }
 
-/** 统一 API 调用：注入 X-Client-* 与 Bearer，网络/HTTP 错误归一为带 status 的 Error */
-async function api(method, path, body) {
-  const headers = clientHeaders();
+/** 底层请求：只做 fetch + JSON 解析，不处理 401/410 语义 */
+async function rawRequest(method, path, body, extraHeaders) {
+  const headers = { ...clientHeaders(), ...(extraHeaders ?? {}) };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (session?.accessToken) headers['Authorization'] = `Bearer ${session.accessToken}`;
-
   let res;
   try {
     res = await fetch(`${config.serverUrl}/api/v1${path}`, {
@@ -98,12 +97,76 @@ async function api(method, path, body) {
     err.status = 0;
     throw err;
   }
-
   const data = await res.json().catch(() => ({}));
+  return { res, data };
+}
+
+/** 410 时拉取 update-manifest，补充服务端政策信息（失败不影响主错误） */
+async function fetchUpdateManifest() {
+  try {
+    const r = await fetch(`${config.serverUrl}/api/v1/update-manifest`, {
+      headers: clientHeaders(),
+    });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch {
+    return null;
+  }
+}
+
+/** 用 refresh token 静默续签（单飞由弹窗单页天然串行） */
+async function refreshSession() {
+  if (!session?.refreshToken) return false;
+  try {
+    const r = await fetch(`${config.serverUrl}/api/v1/auth/refresh`, {
+      method: 'POST',
+      headers: {
+        ...clientHeaders(),
+        'Content-Type': 'application/json',
+        'X-Refresh-Token': session.refreshToken,
+      },
+      body: '{}',
+    });
+    if (!r.ok) return false;
+    const data = await r.json();
+    if (!data.accessToken) return false;
+    session.accessToken = data.accessToken;
+    if (data.refreshToken) session.refreshToken = data.refreshToken;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 统一 API 调用：注入 X-Client-* 与 Bearer，401 静默续签重放一次，410 解析升级政策 */
+async function api(method, path, body) {
+  let { res, data } = await rawRequest(method, path, body);
+  if (res.status === 401 && !path.startsWith('/auth/') && session?.refreshToken) {
+    if (await refreshSession()) {
+      ({ res, data } = await rawRequest(method, path, body));
+    }
+  }
   if (!res.ok) {
     const err = new Error(data.message || data.error || `HTTP ${res.status}`);
     err.status = res.status;
     err.code = data.error;
+    if (res.status === 410) {
+      // 解析 410 body（forceUpdateVersion / updateUrl），并调用 update-manifest 补齐政策
+      err.forceUpdateVersion = data.forceUpdateVersion;
+      err.updateUrl = data.updateUrl;
+      const manifest = await fetchUpdateManifest();
+      if (manifest) {
+        const required = manifest.forceUpdateVersion || manifest.minClientVersion;
+        if (required) err.forceUpdateVersion = err.forceUpdateVersion || required;
+        if (!err.updateUrl) {
+          const latest = manifest.latest?.version;
+          if (latest && !err.forceUpdateVersion) err.forceUpdateVersion = latest;
+        }
+        if (manifest.latest?.changelogUrl && !err.updateUrl) {
+          err.updateUrl = manifest.latest.changelogUrl;
+        }
+      }
+    }
     throw err;
   }
   return data;
@@ -118,7 +181,11 @@ function describeError(e) {
   }
   if (e.status === 423) return '账号已锁定，请稍后再试';
   if (e.status === 404) return '服务器尚未初始化，请先在客户端完成设置';
-  if (e.status === 410) return '服务器要求升级客户端版本';
+  if (e.status === 410) {
+    const ver = e.forceUpdateVersion ? `（需 v${e.forceUpdateVersion} 或更高）` : '';
+    const url = e.updateUrl ? `，请前往 ${e.updateUrl} 下载新版扩展/客户端` : '';
+    return `服务器要求升级客户端版本${ver}${url}`;
+  }
   if (e.status === 400) return '请求被服务器拒绝';
   if (e.status === 409) return '笔记 ID 冲突，请重试';
   return e.message || '未知错误';
@@ -176,7 +243,12 @@ async function unlock() {
       } catch {
         throw new Error('无法解封主密钥：主密码不正确，或账号密钥包装已在别处变更');
       }
-      session = { masterKey, accessToken: res.accessToken, userId: res.userId };
+      session = {
+        masterKey,
+        accessToken: res.accessToken,
+        refreshToken: res.refreshToken ?? null,
+        userId: res.userId,
+      };
     } finally {
       zeroize(kek);
       zeroize(authKey);

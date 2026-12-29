@@ -13,7 +13,8 @@ import { useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Modal } from './Modal';
 import { IconText } from './Icon';
-import JSZip from 'jszip';
+// JSZip 动态 import（性能）：与 Sidebar 同理,导出/备份是低频路径,
+// 不让 ~95KB 进首屏 bundle。此组件本身已是 lazy chunk,收益是减小该 chunk。
 import { useStore } from '../lib/store';
 import { isTauri } from '../lib/platform';
 import { errorText } from '../lib/error-text';
@@ -376,6 +377,7 @@ export function ImportExportDialog({ onClose }: { onClose: () => void }) {
       );
       setStatus(t('import_export.zip_start', { count: entries.length }));
 
+      const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
       const usedNames = new Set<string>();
 

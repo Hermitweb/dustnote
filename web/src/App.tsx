@@ -11,6 +11,7 @@ import { useUpdateCheck } from './lib/use-update-check';
 import { Icon } from './components/Icon';
 import { CARD_BTN_PRIMARY, CARD_BTN_SECONDARY, StatePlate } from './components/StatePlate';
 import { ForceUpdateOverlay } from './components/ForceUpdateOverlay';
+import { useForceUpdateInfo } from './lib/force-update';
 import { UpdateBanner } from './components/UpdateBanner';
 import { Sidebar } from './components/Sidebar';
 import { Stage } from './components/Stage';
@@ -21,6 +22,7 @@ import { StandaloneUnlockScreen } from './screens/StandaloneUnlockScreen';
 import { StandaloneRecoverScreen } from './screens/StandaloneRecoverScreen';
 import { PublicShareView } from './screens/PublicShareView';
 import { startSyncWs, stopSyncWs } from './lib/sync-ws';
+import { startClientStateSync, stopClientStateSync } from './lib/client-state-sync';
 import { toast } from './lib/toast';
 import { isPlainHttp } from './lib/env';
 import { loadConfig } from './lib/config';
@@ -79,6 +81,7 @@ function App() {
   const initRepository = useStore((s) => s.initRepository);
   const refreshPendingCount = useStore((s) => s.refreshPendingCount);
   const updateCheck = useUpdateCheck();
+  const forced410 = useForceUpdateInfo();
 
   const modeInitialized = useModeStore((s) => s.initialized);
   const sidebarHidden = useStore((s) => s.sidebarHidden);
@@ -227,11 +230,14 @@ function App() {
         await useStore.getState().ensureDefaultContent();
         void refreshPendingCount();
       })();
+      // 跨端配置/操作状态同步（单机模式仅本地缓存与生效，联机模式上传/拉取）
+      void startClientStateSync();
       // 仅联机模式启动 WS 同步
-      if (mode === 'online') {
-        startSyncWs();
-        return () => stopSyncWs();
-      }
+      if (mode === 'online') startSyncWs();
+      return () => {
+        if (mode === 'online') stopSyncWs();
+        stopClientStateSync();
+      };
     }
     return undefined;
   }, [authState, loadAll, refreshPendingCount, mode]);
@@ -294,13 +300,25 @@ function App() {
     return <PublicShareView token={shareMatch[1]!} />;
   }
 
-  // 强制升级
+  // 强制升级（update-manifest 判定 或 任意 API 410 全局拦截）
   if (
     updateCheck.result &&
     (updateCheck.result.forceLevel === 'L0_block' ||
       updateCheck.result.forceLevel === 'L1_2nd_startup')
   ) {
     return <ForceUpdateOverlay result={updateCheck.result} />;
+  }
+  if (forced410) {
+    return (
+      <ForceUpdateOverlay
+        result={{
+          status: 'force_update',
+          forceLevel: 'L0_block',
+          message: forced410.message,
+          updateUrl: forced410.updateUrl,
+        }}
+      />
+    );
   }
 
   // 首次启动：模式选择
@@ -439,22 +457,28 @@ function App() {
             )}
             {mode === 'online' && (
               <>
-                <button
-                  onClick={() => setShowOps(true)}
-                  className="rounded p-1.5 text-surface-muted hover:bg-surface-bg"
-                  title={t('admin.ops_title')}
-                  aria-label={t('admin.ops_title')}
-                >
-                  <Icon name="briefcase" />
-                </button>
-                <button
-                  onClick={() => setShowAdmin(true)}
-                  className="rounded p-1.5 text-surface-muted hover:bg-surface-bg"
-                  title={t('admin.title')}
-                  aria-label={t('admin.title')}
-                >
-                  <Icon name="admin" />
-                </button>
+                {/* 服务端运维/部署管理是自托管服务端的管理入口，桌面客户端不承载：
+                    隐藏入口并禁止弹窗渲染（只有 web 端显示） */}
+                {!isTauri() && (
+                  <>
+                    <button
+                      onClick={() => setShowOps(true)}
+                      className="rounded p-1.5 text-surface-muted hover:bg-surface-bg"
+                      title={t('admin.ops_title')}
+                      aria-label={t('admin.ops_title')}
+                    >
+                      <Icon name="briefcase" />
+                    </button>
+                    <button
+                      onClick={() => setShowAdmin(true)}
+                      className="rounded p-1.5 text-surface-muted hover:bg-surface-bg"
+                      title={t('admin.title')}
+                      aria-label={t('admin.title')}
+                    >
+                      <Icon name="admin" />
+                    </button>
+                  </>
+                )}
                 <button
                   onClick={() => setShowShares(true)}
                   className="rounded p-1.5 text-surface-muted hover:bg-surface-bg"
@@ -506,14 +530,14 @@ function App() {
           </FocusLock>
         </Suspense>
       )}
-      {showAdmin && (
+      {!isTauri() && showAdmin && (
         <Suspense fallback={null}>
           <FocusLock returnFocus>
             <AdminConfig onClose={() => setShowAdmin(false)} />
           </FocusLock>
         </Suspense>
       )}
-      {showOps && (
+      {!isTauri() && showOps && (
         <Suspense fallback={null}>
           <FocusLock returnFocus>
             <AdminConsole onClose={() => setShowOps(false)} />
@@ -532,8 +556,17 @@ function App() {
         <Cheatsheet />
       </Suspense>
 
-      {updateCheck.result && updateCheck.result.status === 'ok' && updateCheck.result.manifest && (
-        <UpdateBanner result={updateCheck.result} />
+      {/* L2 强提示也是 status=force_update（但非阻断层）：按 manifest 渲染，
+          UpdateBanner 自己只对 L2/L3 出水；L0/L1 已在更早的分支整页阻断 */}
+      {updateCheck.result?.manifest && <UpdateBanner result={updateCheck.result} />}
+
+      {/* 服务维护中（update-manifest 503）：非阻断提示条 */}
+      {updateCheck.result?.status === 'maintenance' && (
+        <div className="fixed inset-x-0 bottom-4 z-40 mx-auto max-w-2xl px-4">
+          <div className="rounded-xl border border-surface-border bg-surface-card px-4 py-3 text-center text-sm text-surface-fg shadow-lg">
+            {t('update.maintenance_notice')}
+          </div>
+        </div>
       )}
 
       <Suspense fallback={null}>

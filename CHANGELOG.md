@@ -4,6 +4,29 @@
 
 ## [Unreleased]
 
+## [2.5.56] - 2026-12-29
+
+### 新增
+
+- **跨端功能配置与操作状态同步**：服务端新增 `client_state` 表（迁移 23）与
+  `GET/PATCH /api/v1/client-state`（乐观锁 `baseVersion`，冲突返回 409
+  `version_mismatch` + `current`），管理台新增 `GET/PATCH
+/api/v1/admin/users/:id/client-state`（`updatedBy=admin`）；WS 新增 `state` 频道广播
+  `state_changed`。`client-core` 新增 `ClientStateSync`（本地乐观更新、立即上传、
+  待同步补丁持久化、冲突重放、断线重连补同步）；Web / Android / 小程序统一同步
+  `allowScreenshot`、`diagnosticsEnabled`、`reducedMotion` 等功能开关及
+  `openNoteId / editingNoteId / editing` 操作状态，任一端修改即时生效并同步到其他端。
+- **各端功能补齐**：
+  - Mobile：模板创建/编辑/删除 UI、分享密码与有效期选项、强制升级阻断页、诊断查看/清除、
+    文件夹排序/branch/icon。
+  - 小程序：诊断上报与查看/清除、`update-manifest` 强制升级阻断、文件夹排序/icon、
+    模板 PATCH 编辑、离线队列覆盖扩展（DELETE、文件夹与模板操作）。
+  - Web / 桌面：模板元数据编辑、folder icon/branch 选择器、用户侧服务端诊断查看/清除、
+    恢复码轮换 UI、全局 410 拦截、桌面 updater 政策字段（强制/最低/推荐版本、
+    mandatory、维护窗口、410/503 与 macOS/Linux 产物）。
+  - 剪藏扩展：refresh token 静默续签、410 响应体解析并调用 `update-manifest`
+    展示升级版本与下载地址。
+
 ### 修复
 
 - **容器内备份目录权限**：镜像从未创建 `/app/server/backups`，命名卷被 Docker 建成 root

@@ -36,6 +36,7 @@ import {
   downloadBackup,
   loadAdminToken,
   saveAdminToken,
+  type AdminClientState,
   type AdminConfigView,
   type AdminAuditResponse,
   type AdminDiagnosticsResponse,
@@ -65,6 +66,13 @@ const TABS: { id: TabId; labelKey: string; icon: IconName }[] = [
   { id: 'diagnostics', labelKey: 'admin.ops_tab_diagnostics', icon: 'medical' },
   { id: 'config', labelKey: 'admin.ops_tab_config', icon: 'settings' },
 ];
+
+/** 服务端可修改的跨端功能开关（/admin/users/:id/client-state settings） */
+const CLIENT_SETTING_OPTIONS = [
+  { key: 'allowScreenshot', labelKey: 'admin.ops_cs_allow_screenshot' },
+  { key: 'diagnosticsEnabled', labelKey: 'admin.ops_cs_diagnostics' },
+  { key: 'reducedMotion', labelKey: 'admin.ops_cs_reduced_motion' },
+] as const;
 
 /* ============================== 展示小件 ============================== */
 
@@ -698,6 +706,7 @@ function UsersTab({ token, apiBase }: { token: string; apiBase: string }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [detail, setDetail] = useState<AdminUserDetail | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [clientState, setClientState] = useState<AdminClientState | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
@@ -709,11 +718,39 @@ function UsersTab({ token, apiBase }: { token: string; apiBase: string }) {
     }
     setExpanded(u.id);
     setDetail(null);
+    setClientState(null);
     setDetailError(null);
     try {
-      setDetail(await api.get<AdminUserDetail>(`/users/${encodeURIComponent(u.id)}`));
+      const [d, cs] = await Promise.all([
+        api.get<AdminUserDetail>(`/users/${encodeURIComponent(u.id)}`),
+        api
+          .get<AdminClientState>(`/users/${encodeURIComponent(u.id)}/client-state`)
+          .catch(() => null),
+      ]);
+      setDetail(d);
+      setClientState(cs);
     } catch (e) {
       setDetailError(errorText(e));
+    }
+  };
+
+  /** 服务端修改用户跨端配置（/admin/users/:id/client-state，落库并广播 state_changed） */
+  const patchClientState = async (userId: string, settings: Record<string, boolean>) => {
+    setBusy('client-state');
+    setError(null);
+    try {
+      const next = await api.patch<AdminClientState>(
+        `/users/${encodeURIComponent(userId)}/client-state`,
+        { settings }
+      );
+      setClientState(next);
+      toast.success(t('admin.ops_cs_updated_ok'));
+    } catch (e) {
+      const msg = errorText(e);
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -810,51 +847,101 @@ function UsersTab({ token, apiBase }: { token: string; apiBase: string }) {
                           <div className="py-2 text-xs text-surface-muted">
                             {t('admin.ops_loading')}
                           </div>
-                        ) : detail.devices.length === 0 ? (
-                          <div className="py-2 text-xs text-surface-muted">
-                            {t('admin.ops_no_devices')}
-                          </div>
                         ) : (
-                          <table className="w-full text-xs text-surface-fg">
-                            <thead>
-                              <tr>
-                                <Th>{t('admin.ops_col_device_name')}</Th>
-                                <Th>{t('admin.ops_col_platform')}</Th>
-                                <Th>{t('admin.ops_col_last_active')}</Th>
-                                <Th>{t('admin.ops_col_session')}</Th>
-                                <Th>{t('admin.ops_col_actions')}</Th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {detail.devices.map((d) => (
-                                <tr key={d.id} className="border-t border-surface-border">
-                                  <Td>{d.name}</Td>
-                                  <Td>{d.platform}</Td>
-                                  <Td>{fmtTime(d.last_active_at)}</Td>
-                                  <Td>{d.has_session ? t('admin.ops_yes') : t('admin.ops_no')}</Td>
-                                  <Td>
-                                    <button
-                                      type="button"
-                                      disabled={busy !== null || !d.has_session}
-                                      onClick={() =>
-                                        void runAction(
-                                          `revoke:${d.id}`,
-                                          () =>
-                                            api.post(
-                                              `/users/${encodeURIComponent(u.id)}/devices/${encodeURIComponent(d.id)}/revoke`
-                                            ),
-                                          t('admin.ops_device_revoked')
-                                        )
-                                      }
-                                      className="rounded border border-warning/60 px-2 py-1 text-xs text-warning transition-colors hover:bg-warning-soft disabled:opacity-50"
-                                    >
-                                      {t('admin.ops_revoke_device')}
-                                    </button>
-                                  </Td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                          <>
+                            {detail.devices.length === 0 ? (
+                              <div className="py-2 text-xs text-surface-muted">
+                                {t('admin.ops_no_devices')}
+                              </div>
+                            ) : (
+                              <table className="w-full text-xs text-surface-fg">
+                                <thead>
+                                  <tr>
+                                    <Th>{t('admin.ops_col_device_name')}</Th>
+                                    <Th>{t('admin.ops_col_platform')}</Th>
+                                    <Th>{t('admin.ops_col_last_active')}</Th>
+                                    <Th>{t('admin.ops_col_session')}</Th>
+                                    <Th>{t('admin.ops_col_actions')}</Th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {detail.devices.map((d) => (
+                                    <tr key={d.id} className="border-t border-surface-border">
+                                      <Td>{d.name}</Td>
+                                      <Td>{d.platform}</Td>
+                                      <Td>{fmtTime(d.last_active_at)}</Td>
+                                      <Td>
+                                        {d.has_session ? t('admin.ops_yes') : t('admin.ops_no')}
+                                      </Td>
+                                      <Td>
+                                        <button
+                                          type="button"
+                                          disabled={busy !== null || !d.has_session}
+                                          onClick={() =>
+                                            void runAction(
+                                              `revoke:${d.id}`,
+                                              () =>
+                                                api.post(
+                                                  `/users/${encodeURIComponent(u.id)}/devices/${encodeURIComponent(d.id)}/revoke`
+                                                ),
+                                              t('admin.ops_device_revoked')
+                                            )
+                                          }
+                                          className="rounded border border-warning/60 px-2 py-1 text-xs text-warning transition-colors hover:bg-warning-soft disabled:opacity-50"
+                                        >
+                                          {t('admin.ops_revoke_device')}
+                                        </button>
+                                      </Td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            )}
+                            {clientState ? (
+                              <div className="mt-3 rounded-lg border border-surface-border bg-surface-bg/40 p-2.5">
+                                <div className="mb-1.5 text-xs font-semibold text-surface-muted">
+                                  {t('admin.ops_client_state')}
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {CLIENT_SETTING_OPTIONS.map((opt) => {
+                                    const on = clientState.settings[opt.key] === true;
+                                    return (
+                                      <button
+                                        key={opt.key}
+                                        type="button"
+                                        disabled={busy !== null}
+                                        onClick={() =>
+                                          void patchClientState(u.id, { [opt.key]: !on })
+                                        }
+                                        className={`rounded border px-2 py-1 text-xs transition-colors disabled:opacity-50 ${
+                                          on
+                                            ? 'border-accent bg-accent-soft/40 text-accent-text'
+                                            : 'border-surface-border text-surface-fg hover:bg-surface-bg'
+                                        }`}
+                                      >
+                                        {t(opt.labelKey)}:{' '}
+                                        {on ? t('admin.ops_yes') : t('admin.ops_no')}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                                <div className="mt-1.5 text-xs text-surface-muted">
+                                  {t('admin.ops_cs_open_note')}:{' '}
+                                  {typeof clientState.state.openNoteId === 'string'
+                                    ? clientState.state.openNoteId
+                                    : t('admin.ops_none')}{' '}
+                                  · {t('admin.ops_cs_editing')}:{' '}
+                                  {clientState.state.editing === true
+                                    ? t('admin.ops_yes')
+                                    : t('admin.ops_no')}{' '}
+                                  · {t('admin.ops_cs_updated')}:{' '}
+                                  {clientState.updatedAt
+                                    ? `${fmtTime(clientState.updatedAt)} (${clientState.updatedBy})`
+                                    : t('admin.ops_none')}
+                                </div>
+                              </div>
+                            ) : null}
+                          </>
                         )}
                       </Td>
                     </tr>
@@ -1408,7 +1495,7 @@ function ConfigTab({ token, apiBase }: { token: string; apiBase: string }) {
             <input
               value={policyForm.recommended}
               onChange={(e) => setPolicyForm((p) => ({ ...p, recommended: e.target.value }))}
-              placeholder="2.5.55"
+              placeholder="2.5.56"
               className="w-full rounded-lg border border-surface-border bg-surface-bg px-3 py-2 text-sm text-surface-fg focus:border-accent"
             />
           </label>

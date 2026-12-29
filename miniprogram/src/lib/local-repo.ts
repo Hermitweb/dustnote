@@ -23,6 +23,7 @@ import type {
   CreateNoteInput,
   UpdateNoteInput,
   CreateFolderInput,
+  UpdateFolderInput,
   BackupPayload,
   NoteRow,
   Folder,
@@ -206,6 +207,36 @@ export class LocalRepository implements DataRepository {
     const depth = parent ? (parent.depth ?? 1) + 1 : 1;
     const branch = parent ? (parent.branch ?? null) : null;
     const next = folders.map((f) => (f.id === id ? { ...f, parentId, depth, branch } : f));
+    await writeKey(KEYS.folders, next);
+  }
+
+  async updateFolder(id: string, patch: UpdateFolderInput): Promise<void> {
+    const folders = (await readKey<Folder[]>(KEYS.folders)) ?? [];
+    const target = folders.find((f) => f.id === id);
+    if (!target) return;
+    const isTop = (target.parentId ?? null) === null;
+    const next = folders.map((f) => {
+      if (f.id === id) {
+        return {
+          ...f,
+          name: patch.name ?? f.name,
+          icon: patch.icon !== undefined ? patch.icon : f.icon,
+          sortOrder: patch.sortOrder !== undefined ? patch.sortOrder : (f.sortOrder ?? 0),
+          branch: isTop && patch.branch !== undefined ? patch.branch : f.branch,
+        };
+      }
+      if (isTop && patch.branch !== undefined && f.parentId === id) {
+        return { ...f, branch: patch.branch };
+      }
+      return f;
+    });
+    await writeKey(KEYS.folders, next);
+  }
+
+  async reorderFolders(orderedIds: string[]): Promise<void> {
+    const folders = (await readKey<Folder[]>(KEYS.folders)) ?? [];
+    const order = new Map(orderedIds.map((id, i) => [id, i]));
+    const next = folders.map((f) => (order.has(f.id) ? { ...f, sortOrder: order.get(f.id)! } : f));
     await writeKey(KEYS.folders, next);
   }
 

@@ -284,6 +284,17 @@ const RESIDUAL_ALLOW = [
   '.github/workflows/docker-image.yml', // 注释：补推 v2.5.54 镜像的实例
   'client-core/src/offline-queue.ts', // 注释：容量上限「v2.5.54 新增」
   'scripts/node-compat.sh', // 头注释：Node 双版本兼容 runner「v2.5.54 新增」
+  /*
+   * 2026-12-29（v2.5.56 bump 实战）新增：同上——事故复盘注释与测试夹具常量，
+   * 不是在声明当前版本；夹具里的版本号与仓库版本解耦，随 bump 改写会改变测试本意。
+   */
+  'server/src/db.ts', // 注释：2.5.55 升级事故复盘
+  'mobile/android/app/src/test/java/com/dustnote/HotUpdateCoreTest.kt', // 热更新测试夹具
+  'mobile/src/lib/hot-update.test.ts', // 热更新测试夹具
+  'mobile/src/lib/ota-build.test.ts', // OTA 构建测试夹具
+  'server/src/services/ota.test.ts', // OTA 服务测试夹具
+  'shared/src/update-check.test.ts', // 更新检查测试夹具
+  'web/src/components/AdminConsole.test.tsx', // 管理台测试夹具
 ];
 if (!dryRun) {
   // execFileSync + 参数数组：命令内容不再经过 shell，OLD 也就无从"越狱"

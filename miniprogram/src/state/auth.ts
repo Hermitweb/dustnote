@@ -30,6 +30,7 @@ import {
   readCachedMasterKey,
 } from '../lib/biometric';
 import { conflictStore } from './conflict-store';
+import { forceUpdateFromBody, reportForceUpdate } from '../lib/force-update';
 import {
   type FetchFn,
   ApiClient,
@@ -84,7 +85,7 @@ import {
 } from '../lib/standalone-session';
 
 // 与 package.json 同步（全端版本统一，见 release 流程）
-export const APP_VERSION = '2.5.55';
+export const APP_VERSION = '2.5.56';
 
 // 设备 ID：首次生成后持久化到本地存储
 let deviceId = '';
@@ -134,6 +135,8 @@ interface AuthStoreState {
   // actions: 通用
   init: () => Promise<void>;
   lock: () => void;
+  /** 联机模式退出登录：通知服务端吊销本设备刷新令牌，随后 lock() 清本机凭据 */
+  logout: () => Promise<void>;
   setAccessToken: (token: string) => void;
 
   // actions: 联机模式
@@ -268,6 +271,19 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
       // 单机模式锁定时也清空内存中的 blob（保留持久化层），下次重新从存储加载
       localAuthBlob: null,
     });
+  },
+
+  async logout() {
+    // 服务端吊销本设备 refresh token（失败不阻塞本机清理）；随后 lock() 清
+    // 内存密钥与持久化的 access/refresh token（小程序 lock 语义即清凭据）
+    if (useModeStore.getState().mode === 'online') {
+      try {
+        await Promise.resolve(getApi().post('/auth/logout', {})).catch(() => undefined);
+      } catch {
+        /* serverUrl 未配置：跳过服务端吊销，仅清本机 */
+      }
+    }
+    get().lock();
   },
 
   setAccessToken(token: string) {
@@ -640,6 +656,21 @@ export function getApi(): ApiClient {
   // 排除 /auth/ 自身(解锁密码错误本来就返回 401,属正常业务语义)。
   const authExpiredFetch: FetchFn = async (url, init) => {
     let res = await (process.env.TARO_ENV === 'weapp' ? taroFetch(url, init) : fetch(url, init));
+    // 全局 410 拦截：服务端判定客户端版本 EOL → 弹出阻断页；保留响应体供上层解析
+    if (res.status === 410) {
+      const text = await res.text();
+      try {
+        reportForceUpdate(forceUpdateFromBody(JSON.parse(text)));
+      } catch {
+        reportForceUpdate(forceUpdateFromBody(null));
+      }
+      return {
+        ok: false,
+        status: 410,
+        statusText: res.statusText ?? 'Gone',
+        text: async () => text,
+      };
+    }
     if (res.status === 401 && !String(url).includes('/auth/')) {
       const outcome = await refreshAccessToken();
       if (outcome.status === 'ok') {

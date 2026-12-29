@@ -24,6 +24,22 @@ mod desktop_shortcut;
 /// 系统托盘句柄（供 set_tray_tooltip 命令更新 tooltip，展示同步状态）
 struct TrayState(Mutex<Option<TrayIcon>>);
 
+/// 窗口内容保护（防截屏）状态。
+///
+/// - `applied`：最后一次实际下发给系统的 `SetWindowDisplayAffinity` 值
+/// - `desired`：前端期望值（窗口隐藏/最小化时只记期望值，不下发）
+///
+/// 幂等下发有两个原因：启动时 Rust setup 已设 `true`，前端挂载又会按偏好设置一次；
+/// 且 Windows 上对隐藏窗口调用 SetWindowDisplayAffinity 会把窗口重新画到屏幕上，
+/// 对已是目标值的窗口重复调用同样会触发 DWM 副作用。
+struct ContentProtection(Mutex<ContentProtectionState>);
+
+#[derive(Default, Clone, Copy)]
+struct ContentProtectionState {
+    applied: Option<bool>,
+    desired: Option<bool>,
+}
+
 // ============================================================================
 // 应用内更新（v2.5.19 起，替代 Velopack）
 //
@@ -158,12 +174,72 @@ async fn download_and_run_installer(
 // 既有命令
 // ============================================================================
 
-#[tauri::command]
-fn show_main_window(app: tauri::AppHandle) {
+/// 恢复主窗口：解除最小化 → 显示 → 聚焦，并补下发隐藏期间挂起的内容保护设置。
+///
+/// 只调 `show()`+`set_focus()` 对最小化窗口无效：Windows 上 tao 的 `show()` 仅在
+/// 可见标志变化时才 `ShowWindow(SW_SHOW)`，最小化窗口的可见标志本就为 true
+/// （diff 为空，什么都不做）；`set_focus()` 在 `is_minimized` 时也直接跳过。
+/// 结果是最小化之后托盘/快捷键/单实例/命令全都拉不回窗口，必须先
+/// `unminimize()` 走 `SW_RESTORE`。
+fn restore_main_window(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+        apply_pending_content_protection(app);
+        // 显示指令在非主线程（单实例回调等）是异步派发到事件循环的，
+        // 稍后再补一次挂起的内容保护设置，确保窗口真正可见后才下发
+        let app2 = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            apply_pending_content_protection(&app2);
+        });
     }
+}
+
+/// 窗口隐藏/最小化期间只记录了内容保护期望值，窗口真正显示时把没下发的补上。
+fn apply_pending_content_protection(app: &tauri::AppHandle) {
+    let Some(state) = app.try_state::<ContentProtection>() else {
+        return;
+    };
+    let desired = match state.0.lock() {
+        Ok(s) => s.desired,
+        Err(_) => return,
+    };
+    let Some(desired) = desired else { return };
+    match state.0.lock() {
+        Ok(s) if s.applied == Some(desired) => return,
+        Err(_) => return,
+        _ => {}
+    }
+    if let Some(w) = app.get_webview_window("main") {
+        if !w.is_visible().unwrap_or(true) || w.is_minimized().unwrap_or(false) {
+            return;
+        }
+        if w.set_content_protected(desired).is_ok() {
+            if let Ok(mut s) = state.0.lock() {
+                s.applied = Some(desired);
+            }
+        }
+    }
+}
+
+/// 防御：个别 Windows 环境下切换 display affinity 后窗口会被系统置为最小化，
+/// 而最小化后托盘/快捷键都拉不回来（见 restore_main_window 注释）。
+/// 该命令只在可见窗口被调用（设置页开关/启动恢复）；发现异常最小化立即还原。
+fn heal_if_minimized(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        if w.is_minimized().unwrap_or(false) {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    }
+}
+
+#[tauri::command]
+fn show_main_window(app: tauri::AppHandle) {
+    restore_main_window(&app);
 }
 
 /// 弹出原生保存对话框，将内容写入用户选择的路径
@@ -247,8 +323,34 @@ fn set_tray_tooltip(app: tauri::AppHandle, tooltip: String) -> Result<(), String
 /// 设置页「允许截屏」开关调用;true=恢复防护。
 #[tauri::command]
 fn set_content_protected(app: tauri::AppHandle, protected: bool) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window("main") {
+    let Some(w) = app.get_webview_window("main") else {
+        return Ok(());
+    };
+    let was_minimized = w.is_minimized().unwrap_or(false);
+    let was_visible = w.is_visible().unwrap_or(true);
+    let state = app.state::<ContentProtection>();
+    {
+        let mut s = state.0.lock().map_err(|e| e.to_string())?;
+        s.desired = Some(protected);
+        // 幂等：已是目标值就不再下发（启动时 Rust setup 已设 true，前端挂载
+        // 还会按偏好再设置一次）；窗口隐藏/最小化时也不下发——Windows 上
+        // 对隐藏窗口切 affinity 会把窗口重新画出来，等显示时由
+        // restore_main_window() 补上。
+        if s.applied == Some(protected) || !was_visible || was_minimized {
+            return Ok(());
+        }
         w.set_content_protected(protected).map_err(|e| e.to_string())?;
+        s.applied = Some(protected);
+    }
+    // 防御：切换 affinity 后窗口若被系统置为最小化，必须立即还原（否则用户
+    // 无法再从托盘/快捷键拉回窗口）；系统最小化可能是异步的，短延时再兜底查一次。
+    if was_visible && !was_minimized {
+        heal_if_minimized(&app);
+        let app2 = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            heal_if_minimized(&app2);
+        });
     }
     Ok(())
 }
@@ -280,10 +382,7 @@ pub fn run() {
     #[cfg(desktop)]
     {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            let _ = app.get_webview_window("main").map(|w| {
-                let _ = w.show();
-                let _ = w.set_focus();
-            });
+            restore_main_window(app);
         }));
     }
 
@@ -300,6 +399,10 @@ pub fn run() {
         .setup(|app| {
             // 不设原生菜单栏（用户要求去掉 File/Edit/View/Help 行）：
             // 退出走托盘右键/窗口关闭；新建笔记走界面按钮
+
+            // 内容保护状态先托管：setup 下发的初始防护与前端挂载后的偏好设置
+            // 共用同一份 applied/desired 记录（幂等下发 + 挂起补发）
+            app.manage(ContentProtection(Mutex::new(ContentProtectionState::default())));
 
             // 桌面快捷方式中文名（Windows，见 desktop_shortcut.rs）：
             // NSIS 模板用 productName 建快捷方式不随系统语言，中文系统首启改名
@@ -326,8 +429,13 @@ pub fn run() {
                 // Linux: 取决于窗口管理器支持
                 // Tauri 2.11 方法名为 set_content_protected（早期文档/示例误写 set_protected）
                 // 失败时仅日志告警，不阻塞启动（部分 Linux WM 不支持）
-                if let Err(e) = w.set_content_protected(true) {
-                    eprintln!("[DustNote] 防截屏 set_content_protected 失败: {e}");
+                match w.set_content_protected(true) {
+                    Ok(()) => {
+                        if let Ok(mut s) = app.state::<ContentProtection>().0.lock() {
+                            s.applied = Some(true);
+                        }
+                    }
+                    Err(e) => eprintln!("[DustNote] 防截屏 set_content_protected 失败: {e}"),
                 }
             }
 
@@ -348,12 +456,7 @@ pub fn run() {
                     "quit" => {
                         app.exit(0);
                     }
-                    "show" => {
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.set_focus();
-                        }
-                    }
+                    "show" => restore_main_window(app),
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -364,10 +467,7 @@ pub fn run() {
                     } = event
                     {
                         let app = tray.app_handle();
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.set_focus();
-                        }
+                        restore_main_window(app);
                     }
                 });
 
@@ -389,10 +489,7 @@ pub fn run() {
                         .with_shortcuts(["CommandOrControl+Shift+M"])?
                         .with_handler(|app, _shortcut, event| {
                             if event.state == ShortcutState::Pressed {
-                                if let Some(w) = app.get_webview_window("main") {
-                                    let _ = w.show();
-                                    let _ = w.set_focus();
-                                }
+                                restore_main_window(app);
                             }
                         });
                     app.handle().plugin(builder.build())?;

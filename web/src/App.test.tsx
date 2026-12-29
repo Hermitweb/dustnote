@@ -267,4 +267,35 @@ describe('App 路由与渲染', () => {
     );
     unmount();
   });
+
+  it('web 端联机顶栏显示服务端运维/部署管理入口', async () => {
+    H.isTauri = false;
+    setStore({ authState: 'unlocked', mode: 'online' });
+    const { unmount, container } = render(<App />);
+    await vi.waitFor(
+      () => {
+        expect(container.querySelector('button[title="admin.ops_title"]')).toBeTruthy();
+        expect(container.querySelector('button[title="admin.title"]')).toBeTruthy();
+        expect(container.querySelector('button[title="shares.title"]')).toBeTruthy();
+      },
+      { timeout: 4000, interval: 20 }
+    );
+    unmount();
+  });
+
+  it('桌面端联机顶栏隐藏服务端运维/部署管理入口（保留分享）', async () => {
+    H.isTauri = true;
+    setStore({ authState: 'unlocked', mode: 'online' });
+    const { unmount, container } = render(<App />);
+    await vi.waitFor(
+      () => {
+        expect(container.querySelector('button[title="shares.title"]')).toBeTruthy();
+      },
+      { timeout: 4000, interval: 20 }
+    );
+    // 后台面板（服务端运维）与部署管理不是桌面客户端功能：入口按钮不渲染
+    expect(container.querySelector('button[title="admin.ops_title"]')).toBeNull();
+    expect(container.querySelector('button[title="admin.title"]')).toBeNull();
+    unmount();
+  });
 });

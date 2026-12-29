@@ -1,9 +1,11 @@
 openapi: 3.1.0
 info:
   title: DustNote API
-  version: 2.5.12
+  version: 2.5.56
   description: |
-    尘心笔记 REST API。所有笔记内容以 E2EE 密文形式传输，服务端无法解密。
+    尘渊笔记 REST API。所有笔记内容以 E2EE 密文形式传输，服务端无法解密。
+    共 86 条路由：公开 40 条、需 access token 46 条；`/api/v1/admin/*` 另需 ADMIN_TOKEN。
+    请求/响应字段以 server/src/routes/*.ts 的 zod schema 为准，本文件随路由对齐维护。
   license:
     name: MIT
 
@@ -20,6 +22,36 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    AdminToken:
+      type: apiKey
+      in: header
+      name: X-Admin-Token
+      description: 运维管理台（/admin/*）独立令牌，与用户 JWT 无关
+  parameters:
+    ClientVersion:
+      name: X-Client-Version
+      in: header
+      schema: { type: string }
+    ClientPlatform:
+      name: X-Client-Platform
+      in: header
+      schema: { type: string, enum: [web, desktop, android, ios, miniprogram] }
+    ClientChannel:
+      name: X-Client-Channel
+      in: header
+      schema: { type: string, enum: [nightly, canary, beta, stable] }
+    ClientDeviceId:
+      name: X-Client-Device-Id
+      in: header
+      schema: { type: string, format: uuid }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string, description: '`server_updated_at|id`' }
+    Since:
+      name: since
+      in: query
+      schema: { type: string, format: 'date-time', description: 增量同步游标 }
   schemas:
     Error:
       type: object
@@ -30,11 +62,21 @@ components:
           type: string
       required: [error]
 
+    Ciphertext:
+      type: object
+      properties:
+        v: { type: integer }
+        k: { type: integer }
+        n: { type: string }
+        c: { type: string }
+        a: { type: integer, description: '1 = AAD noteId||userId' }
+      required: [v, k, n, c]
+
     NoteRow:
       type: object
       properties:
         id: { type: string, format: uuid }
-        ciphertext: { type: string, description: 'E2EE 密文 JSON 字符串' }
+        ciphertext: { type: string, description: 'E2EE 密文 JSON 字符串（或对象）' }
         keyVersion: { type: integer }
         isPinned: { type: boolean }
         isFavorite: { type: boolean }
@@ -67,10 +109,19 @@ components:
         depth: { type: integer, enum: [1, 2] }
         branch: { type: string, enum: [work, personal], nullable: true }
 
+    Tag:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        color: { type: string, nullable: true }
+        count: { type: integer }
+
     Template:
       type: object
       properties:
         id: { type: string }
+        userId: { type: string, nullable: true }
         name: { type: string }
         description: { type: string }
         category: { type: string }
@@ -78,6 +129,8 @@ components:
         content: { type: string }
         isPreset: { type: boolean }
         sortOrder: { type: integer }
+        createdAt: { type: string, format: 'date-time' }
+        updatedAt: { type: string, format: 'date-time' }
 
     Share:
       type: object
@@ -92,6 +145,39 @@ components:
         revoked: { type: boolean }
         createdAt: { type: string, format: 'date-time' }
 
+    Preferences:
+      type: object
+      properties:
+        theme:
+          type: string
+          enum:
+            [
+              mint-dawn,
+              mist-blue,
+              dusk-forest,
+              caramel-warm,
+              sakura-pink,
+              minimal-white,
+              liquid-glass,
+            ]
+        mode: { type: string, enum: [light, dark, auto] }
+        font: { type: string, enum: [system, manrope, lxgw] }
+        density: { type: string, enum: [comfortable, standard, compact] }
+        autoLock: { type: integer, minimum: 0, maximum: 1440 }
+        language: { type: string, enum: [zh-CN, en] }
+
+    Device:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        platform: { type: string }
+        fingerprintSuffix: { type: string }
+        isCurrent: { type: boolean }
+        hasRefreshToken: { type: boolean }
+        lastActiveAt: { type: string, format: 'date-time' }
+        createdAt: { type: string, format: 'date-time' }
+
     UpdateManifest:
       type: object
       properties:
@@ -101,10 +187,39 @@ components:
           type: object
           properties:
             version: { type: string }
-            releaseDate: { type: string }
+            releaseDate: { type: string, format: 'date-time' }
+            changelogUrl: { type: string }
+            mandatory: { type: boolean }
+            minServerVersion: { type: string }
+            artifacts:
+              type: object
+              properties:
+                web: { type: object }
+                desktop:
+                  type: object
+                  properties:
+                    windows: { type: object }
+                    windowsArm64: { type: object }
+                    macos: { type: object }
+                    linux: { type: object }
+                android:
+                  type: object
+                  properties:
+                    apk: { type: object }
+                    bundle:
+                      { type: object, description: Android JS 热更新包（签名 + runtimeVersion） }
+                ios: { type: object }
+                miniprogram: { type: object }
         minClientVersion: { type: string }
         recommendedClientVersion: { type: string }
         forceUpdateVersion: { type: string, nullable: true }
+        eolDate: { type: string, nullable: true }
+        maintenance:
+          type: object
+          nullable: true
+          properties:
+            window: { type: string }
+            impact: { type: string }
 
 paths:
   /health:
@@ -123,6 +238,7 @@ paths:
                   uptime: { type: number }
                   version: { type: string }
                   db: { type: string }
+                  timestamp: { type: string, format: 'date-time' }
 
   /auth/status:
     get:
@@ -137,12 +253,13 @@ paths:
                 type: object
                 properties:
                   initialized: { type: boolean }
-                  deviceKnown: { type: boolean }
+                  totpEnabled: { type: boolean }
                   pwSalt: { type: string, nullable: true }
+                  kdfParams: { type: object, nullable: true }
 
   /auth/setup:
     post:
-      summary: 首次设置主密码
+      summary: 首次初始化账号
       security: []
       requestBody:
         required: true
@@ -151,28 +268,24 @@ paths:
             schema:
               type: object
               properties:
-                authKey: { type: string }
-                recoveryAuthKey: { type: string }
-                wrappedMasterKeyPw: { type: object }
-                wrappedMasterKeyRc: { type: object }
+                password: { type: string }
                 pwSalt: { type: string }
-                rcSalt: { type: string }
-                deviceName: { type: string }
+                wrappedMasterKey: { type: object }
+                kdfParams: { type: object }
       responses:
-        '201':
-          description: 创建成功
+        '200':
+          description: 初始化成功
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   accessToken: { type: string }
-                  userId: { type: string, format: uuid }
-                  deviceId: { type: string, format: uuid }
+                  refreshToken: { type: string }
 
   /auth/unlock:
     post:
-      summary: 解锁（验证密码）
+      summary: 解锁登录
       security: []
       requestBody:
         required: true
@@ -181,27 +294,53 @@ paths:
             schema:
               type: object
               properties:
-                authKey: { type: string }
+                password: { type: string }
+                totpCode: { type: string }
                 deviceName: { type: string }
       responses:
         '200':
-          description: 解锁成功
+          description: 解锁成功（含 wrappedMasterKey / accessToken / refreshToken）
+        '401':
+          description: 密码或验证码错误
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  accessToken: { type: string }
-                  userId: { type: string, format: uuid }
-                  deviceId: { type: string, format: uuid }
-                  wrappedMasterKey: { type: object }
-        '401':
-          description: 密码错误
+              schema: { $ref: '#/components/schemas/Error' }
+        '423':
+          description: 锁定中
 
   /auth/recover:
     post:
       summary: 恢复码重置密码
       security: []
+      responses:
+        '200':
+          description: 恢复成功
+
+  /auth/recovery-params:
+    get:
+      summary: 读取恢复码派生公开参数
+      security: []
+      responses:
+        '200':
+          description: OK
+
+  /auth/refresh:
+    post:
+      summary: 刷新 access token（cookie 或 X-Refresh-Token）
+      security: []
+      parameters:
+        - name: X-Refresh-Token
+          in: header
+          schema: { type: string }
+      responses:
+        '200':
+          description: 新 access token（可能轮换 refreshToken）
+        '401':
+          description: 刷新令牌无效
+
+  /auth/rewrap:
+    post:
+      summary: 修改主密码（重包装 masterKey）
       requestBody:
         required: true
         content:
@@ -209,36 +348,165 @@ paths:
             schema:
               type: object
               properties:
-                recoveryAuthKey: { type: string }
-                deviceName: { type: string }
+                password: { type: object }
+                recovery: { type: object, description: 可选：轮换恢复码包装 }
       responses:
         '200':
-          description: 恢复成功
+          description: OK
 
-  /auth/refresh:
+  /auth/lock:
     post:
-      summary: 刷新 access token
+      summary: 记录锁屏审计
       responses:
         '200':
-          description: 刷新成功
+          description: OK
+
+  /auth/logout:
+    post:
+      summary: 退出登录（吊销当前设备 refresh token）
+      responses:
+        '200':
+          description: OK
+
+  /auth/me:
+    get:
+      summary: 当前账号信息
+      responses:
+        '200':
+          description: OK
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  accessToken: { type: string }
+                  userId: { type: string }
+                  createdAt: { type: string, format: 'date-time' }
+
+  /auth/2fa/status:
+    get:
+      summary: 两步验证状态
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: { type: boolean }
+
+  /auth/2fa/setup:
+    post:
+      summary: 生成 TOTP 密钥
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  secret: { type: string }
+                  uri: { type: string }
+
+  /auth/2fa/enable:
+    post:
+      summary: 验证验证码并启用两步验证
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code: { type: string }
+      responses:
+        '200':
+          description: OK
+
+  /auth/2fa/disable:
+    post:
+      summary: 验证验证码并关闭两步验证
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code: { type: string }
+      responses:
+        '200':
+          description: OK
+
+  /account:
+    delete:
+      summary: 删除账户及全部服务器数据（GDPR 被遗忘权）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                confirm: { type: boolean }
+              required: [confirm]
+      responses:
+        '200':
+          description: 已删除
+
+  /account/export:
+    get:
+      summary: 导出账户数据（GDPR 可携带权）
+      responses:
+        '200':
+          description: 账户元数据 + 密文数据
+
+  /devices:
+    get:
+      summary: 列出当前账号的登录设备
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  devices:
+                    type: array
+                    items: { $ref: '#/components/schemas/Device' }
+    delete:
+      summary: 注销除当前设备外的所有设备
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  revokedCount: { type: integer }
+
+  /devices/{id}:
+    delete:
+      summary: 吊销指定设备（不能吊销当前设备）
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: cannot_revoke_current_device
 
   /notes:
     get:
-      summary: 获取笔记列表
+      summary: 列出笔记（游标分页 / 增量 since）
       parameters:
-        - name: since
-          in: query
-          schema: { type: string, format: 'date-time' }
-          description: 增量同步游标
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Since'
         - name: includeDeleted
           in: query
-          schema: { type: string, enum: ['0', '1'] }
+          schema: { type: string, enum: ['1'] }
       responses:
         '200':
           description: OK
@@ -250,8 +518,10 @@ paths:
                   notes:
                     type: array
                     items: { $ref: '#/components/schemas/NoteRow' }
+                  hasMore: { type: boolean }
+                  nextCursor: { type: string, nullable: true }
     post:
-      summary: 创建笔记
+      summary: 创建笔记（客户端预生成 id 幂等）
       requestBody:
         required: true
         content:
@@ -269,15 +539,24 @@ paths:
       responses:
         '201':
           description: 创建成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
 
   /notes/{id}:
+    get:
+      summary: 读取单条笔记（密文行）
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NoteRow' }
     patch:
-      summary: 更新笔记（乐观锁）
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
+      summary: 更新笔记（乐观锁 version 必填）
       requestBody:
         required: true
         content:
@@ -286,39 +565,91 @@ paths:
               type: object
               properties:
                 ciphertext: { type: string }
+                keyVersion: { type: integer }
                 isPinned: { type: boolean }
                 isFavorite: { type: boolean }
-                deletedAt: { type: string, nullable: true }
-                clientUpdatedAt: { type: string, format: 'date-time' }
-                version: { type: integer, description: '当前版本号（乐观锁）' }
                 folderId: { type: string, nullable: true }
+                deletedAt: { type: string, format: 'date-time', nullable: true }
+                clientUpdatedAt: { type: string, format: 'date-time' }
+                version: { type: integer }
+              required: [clientUpdatedAt, version]
       responses:
         '200':
-          description: 更新成功
-        '409':
-          description: 版本冲突
+          description: OK
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  error: { type: string }
-                  message: { type: string }
-                  current: { $ref: '#/components/schemas/NoteRow' }
+                  id: { type: string }
+                  serverUpdatedAt: { type: string, format: 'date-time' }
+                  version: { type: integer }
+                  folderId: { type: string, nullable: true }
+        '409':
+          description: version_mismatch
     delete:
-      summary: 软删除笔记
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
+      summary: 软删除笔记（移入回收站）
       responses:
         '200':
-          description: 删除成功
+          description: OK
+
+  /notes/{id}/permanent:
+    delete:
+      summary: 永久删除笔记
+      responses:
+        '200':
+          description: OK
+
+  /notes/{id}/versions:
+    get:
+      summary: 列出笔记历史版本（最多 50 个快照）
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  versions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        noteVersion: { type: integer }
+                        keyVersion: { type: integer }
+                        clientUpdatedAt: { type: string }
+                        createdAt: { type: string }
+
+  /notes/{id}/versions/{id}:
+    get:
+      summary: 读取历史版本密文
+      responses:
+        '200':
+          description: OK
+
+  /notes/{id}/versions/{id}/restore:
+    post:
+      summary: 恢复到历史版本（乐观锁）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                version: { type: integer }
+                clientUpdatedAt: { type: string, format: 'date-time' }
+      responses:
+        '200':
+          description: OK（返回新 version）
+        '409':
+          description: version_mismatch
 
   /folders:
     get:
-      summary: 获取文件夹列表
+      summary: 列出文件夹（含 sortOrder / depth / branch）
       responses:
         '200':
           description: OK
@@ -331,7 +662,7 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/Folder' }
     post:
-      summary: 创建文件夹
+      summary: 创建文件夹（客户端预生成 id 幂等）
       requestBody:
         required: true
         content:
@@ -339,21 +670,87 @@ paths:
             schema:
               type: object
               properties:
-                name: { type: string }
-                parentId: { type: string, format: uuid, nullable: true }
-                branch: { type: string, enum: [work, personal] }
+                id: { type: string, format: uuid }
+                name: { type: string, maxLength: 64 }
+                parentId: { type: string, nullable: true }
+                icon: { type: string, nullable: true }
+                branch: { type: string, enum: [work, personal], nullable: true }
+                sortOrder: { type: integer }
+              required: [name]
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+
+  /folders/{id}:
+    patch:
+      summary: 更新文件夹（name / icon / sortOrder / parentId / branch）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 64 }
+                icon: { type: string, nullable: true }
+                sortOrder: { type: integer, minimum: 0, maximum: 1000000 }
+                parentId: { type: string, nullable: true }
+                branch: { type: string, enum: [work, personal], nullable: true }
+      responses:
+        '200':
+          description: OK
+    delete:
+      summary: 删除文件夹（级联删除后代，笔记归入未分类）
+      responses:
+        '200':
+          description: OK
+
+  /tags:
+    get:
+      summary: 列出服务端标签（客户端标签体系为笔记明文 tags，见 tags.ts 说明）
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tags:
+                    type: array
+                    items: { $ref: '#/components/schemas/Tag' }
+    post:
+      summary: 创建服务端标签
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 32 }
+                color: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+              required: [name]
       responses:
         '201':
           description: 创建成功
 
-  /shares:
-    get:
-      summary: 获取分享列表
+  /tags/{id}:
+    delete:
+      summary: 删除服务端标签
       responses:
         '200':
           description: OK
+
+  /note-tags:
     post:
-      summary: 创建分享链接
+      summary: 给笔记关联服务端标签（当前无客户端调用方，见 tags.ts 说明）
       requestBody:
         required: true
         content:
@@ -362,53 +759,470 @@ paths:
               type: object
               properties:
                 noteId: { type: string, format: uuid }
-                ciphertext: { type: object }
-                wrappedShareKey: { type: object }
-                password: { type: string, minLength: 8, maxLength: 64 }
-                expiresIn: { type: integer, description: '秒' }
+                tagId: { type: string, format: uuid }
       responses:
         '201':
-          description: 创建成功
-
-  /templates:
-    get:
-      summary: 获取模板列表
+          description: OK
+    delete:
+      summary: 取消笔记与服务端标签的关联
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                noteId: { type: string, format: uuid }
+                tagId: { type: string, format: uuid }
       responses:
         '200':
           description: OK
-    post:
-      summary: 创建自定义模板
-      responses:
-        '201':
-          description: 创建成功
 
-  /preferences:
-    patch:
-      summary: 更新偏好设置
-      responses:
-        '200':
-          description: 更新成功
-
-  /update-manifest:
+  /templates:
     get:
-      summary: 获取更新清单
-      security: []
-      parameters:
-        - name: X-Client-Version
-          in: header
-          schema: { type: string }
-        - name: X-Client-Platform
-          in: header
-          schema: { type: string, enum: [web, desktop, android, ios, miniprogram] }
-        - name: X-Client-Channel
-          in: header
-          schema: { type: string, enum: [nightly, canary, beta, stable] }
-        - name: X-Client-Device-Id
-          in: header
-          schema: { type: string }
+      summary: 获取模板列表（含预设行）
       responses:
         '200':
           description: OK
           content:
             application/json:
+              schema:
+                type: object
+                properties:
+                  templates:
+                    type: array
+                    items: { $ref: '#/components/schemas/Template' }
+    post:
+      summary: 创建自定义模板
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                description: { type: string }
+                category: { type: string }
+                icon: { type: string }
+                content: { type: string }
+                sortOrder: { type: integer }
+      responses:
+        '201':
+          description: 创建成功
+
+  /templates/{id}:
+    patch:
+      summary: 更新自定义模板（预设模板只读）
+      responses:
+        '200':
+          description: OK
+    delete:
+      summary: 删除自定义模板（预设模板只读）
+      responses:
+        '200':
+          description: OK
+
+  /shares:
+    get:
+      summary: 列出分享
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  shares:
+                    type: array
+                    items: { $ref: '#/components/schemas/Share' }
+    post:
+      summary: 创建分享（shareKey 加密内容，fragment 携带密钥）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id: { type: string, format: uuid }
+                noteId: { type: string, format: uuid }
+                ciphertext: { type: object }
+                wrappedShareKey: { type: object }
+                password: { type: string, minLength: 4, maxLength: 64 }
+                expiresIn: { type: integer, description: '秒' }
+              required: [noteId, ciphertext, wrappedShareKey]
+      responses:
+        '201':
+          description: 创建成功
+
+  /shares/{id}:
+    delete:
+      summary: 吊销分享
+      responses:
+        '200':
+          description: OK
+
+  /share/public/{id}:
+    post:
+      summary: 公开读取分享（可选密码解锁）
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password: { type: string }
+      responses:
+        '200':
+          description: 分享密文 + wrappedShareKey
+        '410':
+          description: 已过期 / 已吊销
+
+  /preferences:
+    get:
+      summary: 读取偏好设置
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preferences' }
+    patch:
+      summary: 更新偏好设置
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Preferences' }
+      responses:
+        '200':
+          description: 更新成功
+
+  /client-state:
+    get:
+      summary: 读取跨端功能配置（settings）与操作状态（state）文档
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: integer }
+                  updatedAt: { type: string, format: 'date-time', nullable: true }
+                  updatedBy: { type: string }
+                  settings: { type: object }
+                  state: { type: object }
+    patch:
+      summary: 乐观锁合并写入功能开关/操作状态（冲突返回 409 + current；成功经 WS state_changed 广播）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                baseVersion: { type: integer, minimum: 0 }
+                settings:
+                  type: object
+                  properties:
+                    allowScreenshot: { type: boolean, nullable: true }
+                    diagnosticsEnabled: { type: boolean, nullable: true }
+                    reducedMotion: { type: boolean, nullable: true }
+                state:
+                  type: object
+                  properties:
+                    openNoteId: { type: string, nullable: true }
+                    editingNoteId: { type: string, nullable: true }
+                    editing: { type: boolean }
+      responses:
+        '200':
+          description: 写入成功（返回最新文档）
+        '409':
+          description: version_mismatch（携带 current 文档供客户端重放本地补丁）
+
+  /export/backup:
+    get:
+      summary: 服务端导出全量备份（客户端已有等价本地导出）
+      responses:
+        '200':
+          description: OK
+
+  /export/notes/{id}:
+    get:
+      summary: 服务端单笔记导出（JSON；md/html 为 501，客户端自行生成）
+      responses:
+        '200':
+          description: OK
+
+  /diagnostics/reports:
+    post:
+      summary: 匿名上报诊断事件（错误摘要）
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                events:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      kind: { type: string }
+                      message: { type: string }
+                      stack: { type: string }
+                      platform: { type: string }
+                      clientVersion: { type: string }
+      responses:
+        '200':
+          description: OK
+
+  /diagnostics:
+    get:
+      summary: 读取本账号诊断事件
+      responses:
+        '200':
+          description: OK
+    delete:
+      summary: 清空诊断事件
+      responses:
+        '200':
+          description: OK
+
+  /config/server-endpoint:
+    get:
+      summary: 读取服务端登记的规范对外地址
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  serverUrl: { type: string, nullable: true }
+    post:
+      summary: 登记规范对外地址（先到先得，已登记不同值返回 409）
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                serverUrl: { type: string }
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: endpoint_already_set
+
+  /update-manifest:
+    get:
+      summary: 获取更新清单（版本政策运行期可覆盖）
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/ClientVersion'
+        - $ref: '#/components/parameters/ClientPlatform'
+        - $ref: '#/components/parameters/ClientChannel'
+        - $ref: '#/components/parameters/ClientDeviceId'
+      responses:
+        '200':
+          description: OK（响应头 X-Min-Client-Version / X-Force-Update-Version / X-Server-Version）
+          content:
+            application/json:
               schema: { $ref: '#/components/schemas/UpdateManifest' }
+        '410':
+          description: 客户端版本过低/停止支持
+
+  # ==================== 运维管理台（独立 ADMIN_TOKEN 鉴权） ====================
+  /admin/overview:
+    get:
+      summary: 管理台概览
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+
+  /admin/metrics:
+    get:
+      summary: 管理台指标快照
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+
+  /admin/audit:
+    get:
+      summary: 审计日志
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+
+  /admin/config:
+    get:
+      summary: 读取运维配置
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+
+  /admin/config/server-endpoint:
+    get:
+      summary: 读取规范地址登记
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+    post:
+      summary: 修改规范地址登记
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+
+  /admin/config/update-policy:
+    get:
+      summary: 读取版本政策（强制升级线/最低支持/推荐版本）
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+    post:
+      summary: 运行期覆盖版本政策（保存即生效）
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+
+  /admin/config/ota:
+    get:
+      summary: 读取 Android 热更新（OTA）配置
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+    post:
+      summary: 开关 Android 热更新分发
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+
+  /admin/maintenance:
+    post:
+      summary: 触发数据清理/维护任务
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+
+  /admin/server/restart:
+    post:
+      summary: 请求服务重启/退出由容器策略拉起
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+
+  /admin/users:
+    get:
+      summary: 列出用户
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+
+  /admin/users/{id}:
+    get:
+      summary: 用户详情
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+    delete:
+      summary: 删除用户
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+
+  /admin/users/{id}/devices/{id}/revoke:
+    post:
+      summary: 吊销用户指定设备
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+
+  /admin/users/{id}/client-state:
+    get:
+      summary: 读取用户跨端功能配置/操作状态（服务端修改入口）
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+    patch:
+      summary: 服务端修改用户跨端配置/操作状态（立即落库并广播 state_changed）
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+        '409': { description: version_mismatch }
+
+  /admin/shares:
+    get:
+      summary: 列出全部分享
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+
+  /admin/shares/{id}/revoke:
+    post:
+      summary: 吊销指定分享
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+
+  /admin/diagnostics:
+    get:
+      summary: 查看诊断事件
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+    delete:
+      summary: 清空诊断事件
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+
+  /admin/backups:
+    get:
+      summary: 列出备份
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+    post:
+      summary: 立即创建备份
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+
+  /admin/backups/{id}:
+    get:
+      summary: 下载/读取备份
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+    delete:
+      summary: 删除备份
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+
+  /admin/backups/{id}/verify:
+    post:
+      summary: 校验备份完整性
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }
+
+  /admin/backups/{id}/restore:
+    post:
+      summary: 从备份恢复
+      security: [{ AdminToken: [] }]
+      responses:
+        '200': { description: OK }

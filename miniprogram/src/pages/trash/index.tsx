@@ -4,7 +4,7 @@
  * 功能：列出已软删笔记 / 恢复 / 永久删除 / 清空回收站
  * 复用 index 页 note-row 样式
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, ScrollView } from '@tarojs/components';
 import Taro, { useDidShow } from '@tarojs/taro';
 import { ThemeVars, useThemeDarkClass } from '../../components/ThemeVars';
@@ -12,6 +12,8 @@ import { useAuthStore, decryptNote, parseEnvelope } from '../../state/auth';
 import { getRepo } from '../../lib/get-repo';
 import { confirmDangerColor } from '../../lib/confirm-color';
 import { noteAad, formatNoteStamp } from '@dustnote/shared';
+import { getCachedPlain, putCachedPlain } from '../../lib/plain-cache';
+import { LIST_PAGE_SIZE, nextWindowLimit, remainingCount } from '../../lib/list-window';
 import { t, useLanguage } from '../../lib/i18n';
 import { Icon } from '../../components/Icon';
 import { StatePlate } from '../../components/StatePlate';
@@ -33,6 +35,8 @@ export default function Trash() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
+  /** 渐进渲染窗口上限 */
+  const [renderLimit, setRenderLimit] = useState(LIST_PAGE_SIZE);
 
   // 语言切换后同步原生导航栏标题
   useEffect(() => {
@@ -63,12 +67,19 @@ export default function Trash() {
       setNotes(deleted);
       if (masterKey) {
         const titleMap: Record<string, string> = {};
+        const aadUserId = useAuthStore.getState().userId ?? '';
         for (const n of deleted) {
+          // 明文缓存优先：与首页/分享管理同一份 LRU，切页回来不重复解密
+          const cached = getCachedPlain(n.id, n.ciphertext);
+          if (cached) {
+            titleMap[n.id] = cached.title;
+            continue;
+          }
           try {
             const e = parseEnvelope(n.ciphertext);
-            titleMap[n.id] = (
-              await decryptNote(masterKey, e, noteAad(n.id, useAuthStore.getState().userId ?? ''))
-            ).title;
+            const pt = await decryptNote(masterKey, e, noteAad(n.id, aadUserId));
+            putCachedPlain(n.id, n.ciphertext, pt.title, pt.content, pt.tags);
+            titleMap[n.id] = pt.title;
           } catch {
             titleMap[n.id] = t('common.decrypt_failed');
           }
@@ -169,6 +180,10 @@ export default function Trash() {
   };
 
   const darkClass = useThemeDarkClass();
+  // 渐进渲染：先渲染窗口内条目，滚到底再追加
+  const shownNotes = useMemo(() => notes.slice(0, renderLimit), [notes, renderLimit]);
+  const remaining = remainingCount(notes.length, shownNotes.length);
+  const loadMore = () => setRenderLimit((cur) => nextWindowLimit(cur, notes.length));
   return (
     <>
       <ThemeVars />
@@ -190,13 +205,18 @@ export default function Trash() {
         <ScrollView
           scrollY
           className="flex-1"
+          enhanced
+          enablePassive
+          scrollAnchoring
+          lowerThreshold={120}
+          onScrollToLower={loadMore}
           refresherEnabled
           refresherTriggered={refreshing}
           onRefresherRefresh={() => void onPullRefresh()}
         >
-          {loading && <View className="loading">{t('common.loading')}</View>}
+          {loading && notes.length === 0 && <View className="loading">{t('common.loading')}</View>}
           {!loading && notes.length === 0 && <StatePlate illust="plain" title={t('trash.empty')} />}
-          {notes.map((n) => (
+          {shownNotes.map((n) => (
             <View key={n.id} className="note-row">
               <View className="note-row-head">
                 <View className="note-icons">
@@ -219,6 +239,11 @@ export default function Trash() {
               </View>
             </View>
           ))}
+          {remaining > 0 && (
+            <View className="list-more" onClick={loadMore}>
+              <Text>{t('common.load_more', { count: remaining })}</Text>
+            </View>
+          )}
         </ScrollView>
       </View>
     </>

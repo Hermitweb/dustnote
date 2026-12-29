@@ -110,3 +110,13 @@ export {
   randomUuid,
   createDeviceIdStore,
 } from './device-id.js';
+
+// 跨端功能配置与操作状态同步引擎（服务端 /client-state，三端共用）
+export {
+  type ClientStateStorage,
+  type ClientStateApi,
+  type ClientStateSource,
+  type ClientStateListener,
+  type ClientStateSyncOptions,
+  ClientStateSync,
+} from './client-state-sync.js';

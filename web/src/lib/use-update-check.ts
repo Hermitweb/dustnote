@@ -21,6 +21,7 @@ import { useEffect, useState } from 'react';
 import { checkForUpdate, type CheckUpdateResult } from '@dustnote/shared';
 import { getDeviceId } from './device';
 import { useModeStore } from './mode-store';
+import { isTauri } from './platform';
 
 const APP_VERSION = __APP_VERSION__; // vite define 注入
 const CHECK_INTERVAL_MS = 60 * 60 * 1000; // 1h
@@ -61,7 +62,9 @@ export async function checkUpdateOnce(): Promise<CheckUpdateResult> {
 
   inFlight = checkForUpdate({
     currentVersion: APP_VERSION,
-    platform: 'web',
+    // 桌面端（Tauri）复用同一 web App：平台必须是 desktop，才能拿到
+    // artifacts.desktop 的安装包地址（此前恒为 web，强制升级指向 web 产物/空）
+    platform: isTauri() ? 'desktop' : 'web',
     channel: 'stable',
     deviceId: getDeviceId(),
     apiBase,

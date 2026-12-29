@@ -15,6 +15,7 @@
  */
 import { getDeviceId } from './device';
 import { isTauri } from './platform';
+import { useModeStore } from './mode-store';
 
 const QUEUE_KEY = 'dustno…s_v1';
 const DISABLED_KEY = 'dustnote_diag_disabled';
@@ -99,7 +100,12 @@ export async function flushErrorReports(): Promise<void> {
   try {
     const batch = queue.slice(-BATCH);
     const platform = clientPlatform();
-    const res = await fetch('/api/v1/diagnostics/reports', {
+    // 桌面端（Tauri）webview origin 是 tauri://localhost，相对路径打不到服务器：
+    // 与 store-helpers 同口径优先按联机模式配置的 serverUrl 拼绝对地址；
+    // 未配置时回落相对路径（web 同源部署 / 开发代理）
+    const { serverUrl } = useModeStore.getState();
+    const apiBase = serverUrl ? `${serverUrl.replace(/\/+$/, '')}/api/v1` : '/api/v1';
+    const res = await fetch(`${apiBase}/diagnostics/reports`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

@@ -45,6 +45,8 @@ import { savePendingMigration } from '../../lib/migration';
 import { clearStandaloneMasterKey } from '../../lib/standalone-session';
 import { setup2fa, enable2fa, disable2fa, get2faStatus } from '../../lib/totp-client';
 import { t, setLanguage, useLanguage, type Language } from '../../lib/i18n';
+import { pushPreferences } from '../../lib/prefs-sync';
+import { clientStateSync } from '../../lib/client-state-sync';
 import { errorText } from '../../lib/error-text';
 import { isPrivateHost } from '../../lib/net-utils';
 import {
@@ -55,6 +57,12 @@ import {
   setBiometricEnabled,
 } from '../../lib/biometric';
 import { showEditableModal, checkMiniProgramUpdate } from '../../lib/taro-extras';
+import {
+  getDiagnosticsEnabled,
+  setDiagnosticsEnabled,
+  listServerDiagnostics,
+  clearServerDiagnostics,
+} from '../../lib/diagnostics';
 import { Icon } from '../../components/Icon';
 
 /** 服务端设备列表项（GET /devices 返回结构） */
@@ -63,6 +71,8 @@ interface DeviceItem {
   name: string;
   platform: string;
   isCurrent: boolean;
+  hasRefreshToken?: boolean;
+  fingerprintSuffix?: string;
   lastActiveAt: string;
 }
 
@@ -78,6 +88,7 @@ const THEME_KEY: Record<Theme, string> = {
 
 export default function Settings() {
   const lock = useAuthStore((s) => s.lock);
+  const logout = useAuthStore((s) => s.logout);
   const theme = useThemeStore((s) => s.theme);
   const setTheme = useThemeStore((s) => s.setTheme);
   const material = useThemeStore((s) => s.material);
@@ -92,6 +103,45 @@ export default function Settings() {
   const serverUrl = useModeStore((s) => s.serverUrl);
   const resetMode = useModeStore((s) => s.resetMode);
   const lang = useLanguage();
+  const [diagEnabled, setDiagEnabled] = useState(true);
+  useEffect(() => {
+    setDiagEnabled(getDiagnosticsEnabled());
+  }, []);
+
+  const onToggleDiag = () => {
+    const next = !diagEnabled;
+    setDiagEnabled(next);
+    setDiagnosticsEnabled(next);
+    clientStateSync.setSettings({ diagnosticsEnabled: next });
+  };
+
+  const onViewDiagnostics = async () => {
+    try {
+      const events = await listServerDiagnostics();
+      if (events.length === 0) {
+        Taro.showToast({ title: t('settings.diagnostics_empty'), icon: 'none' });
+        return;
+      }
+      // error-text-scope: payload —— 服务端诊断记录原样展示
+      const content = events
+        .slice(0, 10)
+        .map((e) => `[${e.kind}] ${e.message}`) // error-text-scope: payload
+        .join('\n')
+        .slice(0, 800);
+      const r = await Taro.showModal({
+        title: t('settings.diagnostics_view'),
+        content,
+        confirmText: t('settings.diagnostics_clear_btn'),
+        cancelText: t('common.close'),
+      });
+      if (r.confirm) {
+        await clearServerDiagnostics();
+        Taro.showToast({ title: t('settings.diagnostics_cleared'), icon: 'success' });
+      }
+    } catch (err) {
+      Taro.showToast({ title: errorText(err), icon: 'none' });
+    }
+  };
 
   // 语言切换后同步原生导航栏标题
   useEffect(() => {
@@ -106,6 +156,7 @@ export default function Settings() {
       const map: Theme[] = ['light', 'dark', 'auto'];
       const next = map[res.tapIndex];
       setTheme(next);
+      pushPreferences({ mode: next });
       useThemeStore.getState().refreshSystemTheme();
       Taro.showToast({
         title: t('settings.theme_switched', { theme: t(THEME_KEY[next]) }),
@@ -140,6 +191,7 @@ export default function Settings() {
       const next = FONT_OPTIONS[res.tapIndex];
       if (!next) return;
       setFont(next);
+      pushPreferences({ font: next });
       Taro.showToast({ title: t('settings.font_switched'), icon: 'none' });
     } catch {
       /* 用户取消 */
@@ -160,6 +212,7 @@ export default function Settings() {
       const next = map[res.tapIndex];
       if (!next) return;
       setDensity(next);
+      pushPreferences({ density: next });
       Taro.showToast({ title: t('settings.density_switched'), icon: 'none' });
     } catch {
       /* 用户取消 */
@@ -175,6 +228,7 @@ export default function Settings() {
       const next: Language = res.tapIndex === 1 ? 'en' : 'zh-CN';
       if (next !== lang) {
         setLanguage(next);
+        pushPreferences({ language: next });
         Taro.showToast({ title: t('settings.language_switched'), icon: 'none' });
       }
     } catch {
@@ -245,6 +299,37 @@ export default function Settings() {
     } catch {
       Taro.showToast({ title: t('settings.kick_failed'), icon: 'none' });
     }
+  };
+
+  /** 注销除当前设备外的所有设备（服务端 DELETE /devices） */
+  const kickOtherDevices = async () => {
+    const confirm = await Taro.showModal({
+      title: t('settings.kick_all'),
+      content: t('settings.kick_all_content'),
+      confirmText: t('settings.kick_all'),
+      confirmColor: confirmDangerColor(),
+    });
+    if (!confirm.confirm) return;
+    try {
+      await getApi().request('DELETE', '/devices');
+      setDevices((prev) => prev.map((d) => (d.isCurrent ? d : { ...d, hasRefreshToken: false })));
+      Taro.showToast({ title: t('settings.kicked_all'), icon: 'success' });
+    } catch {
+      Taro.showToast({ title: t('settings.kick_all_failed'), icon: 'none' });
+    }
+  };
+
+  /** 退出登录（联机模式）：服务端吊销刷新令牌 + 清本机凭据 */
+  const onLogout = async () => {
+    const confirm = await Taro.showModal({
+      title: t('settings.logout'),
+      content: t('settings.logout_content'),
+      confirmText: t('settings.logout'),
+      confirmColor: confirmDangerColor(),
+    });
+    if (!confirm.confirm) return;
+    await logout();
+    Taro.reLaunch({ url: '/pages/index/index' });
   };
 
   // ========== 删除账户（联机模式，GDPR Article 17，两步确认） ==========
@@ -768,6 +853,7 @@ export default function Settings() {
       const r = await Taro.showActionSheet({ itemList: labels });
       const min = AUTOLOCK_OPTIONS[r.tapIndex] ?? '0';
       writeAutolockMinutes(Number(min));
+      pushPreferences({ autoLock: Number(min) });
       Taro.showToast({ title: t('settings.autolock_saved'), icon: 'success' });
     } catch {
       /* 用户取消 showActionSheet 也会 reject，静默 */
@@ -857,7 +943,15 @@ export default function Settings() {
             </View>
             <Text className="settings-row-value">{t(`settings.density_${density}`)} ›</Text>
           </View>
-          <View className="settings-row" onClick={() => setReducedMotion(!reducedMotion)}>
+          <View
+            className="settings-row"
+            onClick={() => {
+              const next = !reducedMotion;
+              setReducedMotion(next);
+              // 统一存服务端 /client-state，其他端实时同步
+              clientStateSync.setSettings({ reducedMotion: next });
+            }}
+          >
             <View className="settings-row-label">
               <Text>{t('settings.reduced_motion')}</Text>
             </View>
@@ -865,6 +959,24 @@ export default function Settings() {
               {reducedMotion ? <Icon name="check" size={14} /> : <Icon name="close" size={14} />}
             </Text>
           </View>
+          {mode === 'online' && (
+            <View className="settings-row" onClick={onToggleDiag}>
+              <View className="settings-row-label">
+                <Text>{t('settings.diagnostics_toggle')}</Text>
+              </View>
+              <Text className="settings-row-value">
+                {diagEnabled ? <Icon name="check" size={14} /> : <Icon name="close" size={14} />}
+              </Text>
+            </View>
+          )}
+          {mode === 'online' && (
+            <View className="settings-row" onClick={() => void onViewDiagnostics()}>
+              <View className="settings-row-label">
+                <Text>{t('settings.diagnostics_view')}</Text>
+              </View>
+              <Text className="settings-row-value">›</Text>
+            </View>
+          )}
           <View className="settings-row" onClick={onLanguageChange}>
             <View className="settings-row-label">
               <Text>{t('settings.language')}</Text>
@@ -1036,6 +1148,14 @@ export default function Settings() {
             </View>
             <Text className="settings-row-value">›</Text>
           </View>
+          {mode === 'online' && (
+            <View className="settings-row" onClick={() => void onLogout()}>
+              <View className="settings-row-label">
+                <Text className="text-danger">{t('settings.logout')}</Text>
+              </View>
+              <Text className="settings-row-value">›</Text>
+            </View>
+          )}
         </View>
 
         <View className="settings-group">
@@ -1173,6 +1293,11 @@ export default function Settings() {
                     </View>
                   ))}
                 </ScrollView>
+              )}
+              {devices.some((d) => !d.isCurrent && d.hasRefreshToken) && (
+                <View className="btn btn-ghost" onClick={() => void kickOtherDevices()}>
+                  <Text>{t('settings.kick_all')}</Text>
+                </View>
               )}
               <View className="row gap-m">
                 <View className="btn btn-ghost flex-1" onClick={() => setDevicesOpen(false)}>

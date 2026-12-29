@@ -5,11 +5,12 @@
  * 协议：
  *   Client → Server:
  *     { type: 'ping' }
- *     { type: 'subscribe', channels: ['notes', 'shares', 'preferences'] }
+ *     { type: 'subscribe', channels: ['notes', 'shares', 'preferences', 'state'] }
  *   Server → Client:
  *     { type: 'pong', serverTime }
  *     { type: 'note_changed', noteId, op: 'create' | 'update' | 'delete' | 'permanent_delete' }
  *     { type: 'share_changed', shareId, op: 'create' | 'delete' | 'revoke' }
+ *     { type: 'state_changed', version, updatedAt, updatedBy }
  */
 
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -29,7 +30,7 @@ interface AuthedSocket extends WebSocket {
 const MAX_PAYLOAD_BYTES = 64 * 1024; // 单帧上限 64KB（ws 默认 100MB，可被单连接灌爆内存）
 const MAX_CHANNELS = 8; // 单连接最多订阅频道数
 const MAX_MSG_PER_SECOND = 10; // 单连接消息频率上限
-const ALLOWED_CHANNELS = new Set(['notes', 'shares', 'preferences']);
+const ALLOWED_CHANNELS = new Set(['notes', 'shares', 'preferences', 'state']);
 const MAX_CONNECTIONS_PER_USER = 5; // 单用户同时活跃 WS 连接数
 
 const clientsByUser = new Map<string, Set<AuthedSocket>>();
@@ -216,6 +217,27 @@ export function broadcastShareChanged(userId: string, payload: { id: string; op:
   });
   for (const ws of set) {
     if (ws.readyState === ws.OPEN && ws.channels.has('shares')) {
+      ws.send(msg);
+    }
+  }
+}
+
+/** 广播跨端功能配置/操作状态变更（GET/PATCH /client-state 或管理台修改后触发） */
+export function broadcastStateChanged(
+  userId: string,
+  payload: { version: number; updatedAt: string; updatedBy: string }
+): void {
+  const set = clientsByUser.get(userId);
+  if (!set) return;
+  const msg = JSON.stringify({
+    type: 'state_changed',
+    version: payload.version,
+    updatedAt: payload.updatedAt,
+    updatedBy: payload.updatedBy,
+    serverTime: new Date().toISOString(),
+  });
+  for (const ws of set) {
+    if (ws.readyState === ws.OPEN && ws.channels.has('state')) {
       ws.send(msg);
     }
   }

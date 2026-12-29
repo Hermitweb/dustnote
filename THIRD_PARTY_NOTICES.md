@@ -5,7 +5,7 @@
 > MIT / BSD / Apache-2.0 / OFL 等许可的版权与声明保留义务。
 
 - 已扫描包总数（去重）：1867
-- 生成时间：2026-12-27T09:57:48.061Z
+- 生成时间：2026-12-29T01:07:54.505Z
 
 ## 许可类型分布
 
@@ -228,9 +228,9 @@ UI 使用的 Manrope、Noto Sans SC、JetBrains Mono 均为 SIL OFL 1.1，
 | @commitlint/types                                                             | 19.8.1                              | MIT                                                                                  |
 | @craftzdog/react-native-buffer                                                | 6.1.2                               | MIT                                                                                  |
 | @devexpress/error-stack-parser                                                | 2.0.6                               | MIT                                                                                  |
-| @dustnote/client-core                                                         | 2.5.55                              | UNKNOWN                                                                              |
-| @dustnote/shared                                                              | 2.5.55                              | UNKNOWN                                                                              |
-| @dustnote/web                                                                 | 2.5.55                              | UNKNOWN                                                                              |
+| @dustnote/client-core                                                         | 2.5.56                              | UNKNOWN                                                                              |
+| @dustnote/shared                                                              | 2.5.56                              | UNKNOWN                                                                              |
+| @dustnote/web                                                                 | 2.5.56                              | UNKNOWN                                                                              |
 | @esbuild/win32-x64                                                            | 0.25.12                             | MIT                                                                                  |
 | @eslint-community/eslint-utils                                                | 4.9.1                               | MIT                                                                                  |
 | @eslint-community/regexpp                                                     | 4.12.2                              | MIT                                                                                  |

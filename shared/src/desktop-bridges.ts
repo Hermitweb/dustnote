@@ -19,6 +19,14 @@ export interface UpdateCheckResult {
   targetVersion: string | null;
   currentVersion: string;
   isDowngrade: boolean;
+  /** 强制升级（低于 forceUpdateVersion / minClientVersion，或服务端 410） */
+  forceUpdate?: boolean;
+  /** 清单 latest.mandatory */
+  mandatory?: boolean;
+  /** 服务端提供的下载页/安装包地址（410 场景） */
+  updateUrl?: string;
+  /** 服务端提示文案 */
+  message?: string;
 }
 
 /** Velopack 应用更新（Tauri 原生） */

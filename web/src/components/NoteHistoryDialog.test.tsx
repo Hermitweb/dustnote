@@ -24,6 +24,8 @@ const { useStoreMock, decryptMock } = vi.hoisted(() => {
   const storeState = {
     accessToken: TEST_TOKEN,
     masterKey: new Uint8Array([1, 2, 3]) as unknown as CryptoKey,
+    // 恢复成功后组件会调用它把新密文/version 同步回本地 store（拉 GET /notes/:id）
+    applyRemoteNoteChanges: vi.fn(async () => undefined),
   };
   const useStoreMock = vi.fn();
   (useStoreMock as unknown as { getState: () => typeof storeState }).getState = () => storeState;

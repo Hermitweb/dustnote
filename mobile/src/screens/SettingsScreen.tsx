@@ -13,7 +13,7 @@
  * 单机模式不显示"分享管理"（无服务端）
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   TouchableOpacity,
@@ -33,8 +33,14 @@ import type { RootStackParamList } from '../App';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../state/auth';
 import { useModeStore } from '../lib/mode-store';
-import { getScreenshotAllowed, setScreenshotAllowed } from '../lib/screenshot';
-import { getDiagnosticsEnabled, setDiagnosticsEnabled } from '../lib/diagnostics';
+import { setScreenshotAllowed } from '../lib/screenshot';
+import { setDiagnosticsEnabled } from '../lib/diagnostics';
+import {
+  listServerDiagnostics,
+  clearServerDiagnostics,
+  type ServerDiagnosticEvent,
+} from '../lib/diagnostics';
+import { clientStateSync, useClientState } from '../lib/client-state-sync';
 import { useLanguageStore, type AppLanguage } from '../lib/i18n';
 import { useTypographyStore } from '../state/typography';
 import { errorText } from '../lib/error-text';
@@ -71,6 +77,7 @@ import { checkUpdateOnce, resetUpdateCache } from '../lib/use-update-check';
 import { savePendingMigration, clearPendingMigration } from '../lib/migration';
 import { clearLocalAuthBlob, clearLockoutState } from '../lib/local-auth-storage';
 import { setup2fa, enable2fa, disable2fa, get2faStatus } from '../lib/totp-client';
+import { pushPreferences } from '../lib/prefs-sync';
 import type { CheckUpdateResult } from '@dustnote/shared';
 import { resolveBaseUrl } from '../lib/mode-store';
 import { useAutoLockStore } from '../state/auto-lock';
@@ -84,6 +91,8 @@ interface DeviceItem {
   name: string;
   platform: string;
   isCurrent: boolean;
+  hasRefreshToken?: boolean;
+  fingerprintSuffix?: string;
   lastActiveAt: string;
 }
 
@@ -98,6 +107,7 @@ export function SettingsScreen() {
   const spacing = useSpacing();
   const { t } = useTranslation();
   const lock = useAuthStore((s) => s.lock);
+  const logout = useAuthStore((s) => s.logout);
   const mode = useThemeStore((s) => s.mode);
   const setMode = useThemeStore((s) => s.setMode);
   const themeId = useThemeStore((s) => s.themeId);
@@ -140,12 +150,57 @@ export function SettingsScreen() {
   const [busy, setBusy] = useState(false);
 
   // 模式切换 Modal
-  const [allowScreenshot, setAllowScreenshot] = useState(false);
-  // 诊断上报开关（P0-4）：默认开；仅联机模式有接收方，单机隐藏整行
-  const [diagEnabled, setDiagEnabled] = useState(true);
+  // 跨端功能开关（服务端 /client-state）：allowScreenshot / diagnosticsEnabled
+  const clientState = useClientState();
+  const allowScreenshot = clientState.settings.allowScreenshot === true;
+  const diagEnabled =
+    typeof clientState.settings.diagnosticsEnabled === 'boolean'
+      ? clientState.settings.diagnosticsEnabled
+      : true;
   const [showSwitchMode, setShowSwitchMode] = useState(false);
   const [switchTarget, setSwitchTarget] = useState<AppMode | null>(null);
   const [switchServerUrl, setSwitchServerUrl] = useState('');
+
+  // 服务端诊断查看 / 清除
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [diagEvents, setDiagEvents] = useState<ServerDiagnosticEvent[]>([]);
+  const [diagLoading, setDiagLoading] = useState(false);
+  const [diagClearing, setDiagClearing] = useState(false);
+
+  const openDiagnostics = async () => {
+    setShowDiagnostics(true);
+    setDiagLoading(true);
+    try {
+      setDiagEvents(await listServerDiagnostics());
+    } catch (err) {
+      Alert.alert(t('settings.diagnostics_load_failed'), errorText(err));
+    } finally {
+      setDiagLoading(false);
+    }
+  };
+
+  const onClearDiagnostics = () => {
+    Alert.alert(t('settings.diagnostics_clear_title'), t('settings.diagnostics_clear_confirm'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('common.confirm'),
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            setDiagClearing(true);
+            try {
+              await clearServerDiagnostics();
+              setDiagEvents([]);
+            } catch (err) {
+              Alert.alert(t('settings.diagnostics_clear_failed'), errorText(err));
+            } finally {
+              setDiagClearing(false);
+            }
+          })();
+        },
+      },
+    ]);
+  };
 
   // 更新检查
   const [updateChecking, setUpdateChecking] = useState(false);
@@ -216,6 +271,29 @@ export function SettingsScreen() {
         },
       ]
     );
+  };
+
+  /** 注销除当前设备外的所有设备（服务端 DELETE /devices） */
+  const revokeOtherDevices = () => {
+    if (!devices.some((d) => !d.isCurrent && d.hasRefreshToken)) return;
+    Alert.alert(t('settings.devices_kick_all'), t('settings.devices_kick_all_confirm'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('settings.devices_kick_all'),
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await api.delete('/devices');
+            setDevices((prev) =>
+              prev.map((d) => (d.isCurrent ? d : { ...d, hasRefreshToken: false }))
+            );
+            Alert.alert(t('settings.devices_kicked_all'));
+          } catch (err) {
+            Alert.alert(t('common.error'), errorText(err));
+          }
+        },
+      },
+    ]);
   };
 
   // ========== 删除账户（GDPR Article 17，两步确认） ==========
@@ -825,6 +903,11 @@ export function SettingsScreen() {
   const [totpSecret, setTotpSecret] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [totpBusy, setTotpBusy] = useState(false);
+  // 关闭 2FA 的独立验证码弹窗（此前复用 setup 的 totpCode，但那个输入框只在
+  // setup 弹窗里渲染，totpEnabled 时永远拿不到 6 位码 → 关闭流程必失败）
+  const [showDisable2fa, setShowDisable2fa] = useState(false);
+  const [disableCode, setDisableCode] = useState('');
+  const [disableBusy, setDisableBusy] = useState(false);
 
   // 加载2FA状态（联机模式）
   React.useEffect(() => {
@@ -833,20 +916,6 @@ export function SettingsScreen() {
       .then((r) => setTotpEnabled(r.enabled))
       .catch(() => {});
   }, [appMode]);
-
-  // 截屏开关(Android FLAG_SECURE 可配置化):读持久化值
-  useEffect(() => {
-    getScreenshotAllowed()
-      .then(setAllowScreenshot)
-      .catch(() => {});
-  }, []);
-
-  // 诊断上报开关（P0-4）:读持久化值
-  useEffect(() => {
-    getDiagnosticsEnabled()
-      .then(setDiagEnabled)
-      .catch(() => {});
-  }, []);
 
   const onSetup2fa = async () => {
     setTotpBusy(true);
@@ -881,30 +950,23 @@ export function SettingsScreen() {
   };
 
   const onDisable2fa = async () => {
-    Alert.alert(t('settings.totp_disable_title'), t('settings.totp_disable_detail'), [
-      { text: t('common.cancel'), style: 'cancel' },
-      {
-        text: t('common.confirm'),
-        onPress: async () => {
-          // 简化：复用 totpCode 状态
-          if (totpCode.length !== 6) {
-            Alert.alert(t('common.hint'), t('settings.totp_code_required'));
-            return;
-          }
-          setTotpBusy(true);
-          try {
-            await disable2fa(totpCode);
-            setTotpEnabled(false);
-            setTotpCode('');
-            Alert.alert(t('settings.totp_disabled_title'), t('settings.totp_disabled_detail'));
-          } catch (err) {
-            Alert.alert(t('common.error'), errorText(err));
-          } finally {
-            setTotpBusy(false);
-          }
-        },
-      },
-    ]);
+    const code = disableCode.trim();
+    if (code.length !== 6) {
+      Alert.alert(t('common.hint'), t('settings.totp_code_required'));
+      return;
+    }
+    setDisableBusy(true);
+    try {
+      await disable2fa(code);
+      setTotpEnabled(false);
+      setShowDisable2fa(false);
+      setDisableCode('');
+      Alert.alert(t('settings.totp_disabled_title'), t('settings.totp_disabled_detail'));
+    } catch (err) {
+      Alert.alert(t('common.error'), errorText(err));
+    } finally {
+      setDisableBusy(false);
+    }
   };
 
   // ========== 清空数据 ==========
@@ -982,7 +1044,10 @@ export function SettingsScreen() {
                     borderColor: colors.accent,
                   },
                 ]}
-                onPress={() => setThemeId(opt.id as ThemeId)}
+                onPress={() => {
+                  setThemeId(opt.id as ThemeId);
+                  pushPreferences({ theme: opt.id as ThemeId });
+                }}
               >
                 {/* 真实配色预览（§2.6）：叶子/气泡这类 emoji 传达不了"雾霭蓝"和
                     "暮色森林"到底差在哪，选皮肤应该用眼睛而不是读名字 */}
@@ -1028,7 +1093,10 @@ export function SettingsScreen() {
                   styles.modeChip,
                   active && { backgroundColor: colors.mint600, borderColor: colors.mint600 },
                 ]}
-                onPress={() => setMode(opt.mode)}
+                onPress={() => {
+                  setMode(opt.mode);
+                  pushPreferences({ mode: opt.mode });
+                }}
               >
                 <Text style={[styles.modeChipText, active && { color: colors.onAccent }]}>
                   {opt.label}
@@ -1073,7 +1141,10 @@ export function SettingsScreen() {
                   styles.modeChip,
                   active && { backgroundColor: colors.mint600, borderColor: colors.mint600 },
                 ]}
-                onPress={() => setFont(opt)}
+                onPress={() => {
+                  setFont(opt);
+                  pushPreferences({ font: opt });
+                }}
               >
                 <Text style={[styles.modeChipText, active && { color: colors.onAccent }]}>
                   {opt === 'system' ? t('settings.font_system') : 'Manrope'}
@@ -1095,7 +1166,10 @@ export function SettingsScreen() {
                   styles.modeChip,
                   active && { backgroundColor: colors.mint600, borderColor: colors.mint600 },
                 ]}
-                onPress={() => setDensity(opt)}
+                onPress={() => {
+                  setDensity(opt);
+                  pushPreferences({ density: opt });
+                }}
               >
                 <Text style={[styles.modeChipText, active && { color: colors.onAccent }]}>
                   {t(`settings.density_${opt}`)}
@@ -1107,7 +1181,13 @@ export function SettingsScreen() {
         {/* 降低动效（A11Y）：RN 没有 CSS 媒体查询，显式开关由 lib/motion 消费 */}
         <View style={[styles.switchRow, { marginTop: spacing(10) }]}>
           <Text style={styles.rowLabel}>{t('settings.reduced_motion')}</Text>
-          <Switch value={reducedMotion} onValueChange={setReducedMotion} />
+          <Switch
+            value={reducedMotion}
+            onValueChange={(v: boolean) => {
+              setReducedMotion(v);
+              clientStateSync.setSettings({ reducedMotion: v });
+            }}
+          />
         </View>
       </Section>
 
@@ -1122,7 +1202,10 @@ export function SettingsScreen() {
                   styles.modeChip,
                   active && { backgroundColor: colors.mint600, borderColor: colors.mint600 },
                 ]}
-                onPress={() => setLanguage(opt.lang)}
+                onPress={() => {
+                  setLanguage(opt.lang);
+                  pushPreferences({ language: opt.lang });
+                }}
               >
                 <Text style={[styles.modeChipText, active && { color: colors.onAccent }]}>
                   {t(opt.key)}
@@ -1168,7 +1251,8 @@ export function SettingsScreen() {
             <Switch
               value={allowScreenshot}
               onValueChange={(v: boolean) => {
-                setAllowScreenshot(v);
+                // 统一存服务端 /client-state：本端立即生效并上传，其他端实时收到
+                clientStateSync.setSettings({ allowScreenshot: v });
                 void setScreenshotAllowed(v);
               }}
             />
@@ -1182,12 +1266,18 @@ export function SettingsScreen() {
               <Switch
                 value={diagEnabled}
                 onValueChange={(v: boolean) => {
-                  setDiagEnabled(v);
+                  clientStateSync.setSettings({ diagnosticsEnabled: v });
                   void setDiagnosticsEnabled(v);
                 }}
               />
             </View>
             <Text style={styles.modeHint}>{t('settings.diagnostics_toggle_detail')}</Text>
+            <Row
+              label={t('settings.diagnostics_view')}
+              detail={t('settings.diagnostics_view_detail')}
+              onPress={() => void openDiagnostics()}
+              colors={colors}
+            />
           </>
         )}
         {/* 自动锁屏（用户指南 §7）：空闲 N 分钟锁定；切后台仍立即锁定 */}
@@ -1201,7 +1291,10 @@ export function SettingsScreen() {
                   styles.modeChip,
                   active && { backgroundColor: colors.mint600, borderColor: colors.mint600 },
                 ]}
-                onPress={() => setAutoLock(n)}
+                onPress={() => {
+                  setAutoLock(n);
+                  pushPreferences({ autoLock: n });
+                }}
               >
                 <Text style={[styles.modeChipText, active && { color: colors.onAccent }]}>
                   {n === 0 ? t('settings.auto_lock_off') : t('settings.auto_lock_min', { n })}
@@ -1247,10 +1340,11 @@ export function SettingsScreen() {
             label={totpEnabled ? t('settings.totp_row_on') : t('settings.totp_row_off')}
             onPress={() => {
               if (totpEnabled) {
-                setTotpCode('');
-                onDisable2fa();
+                setDisableCode('');
+                setShowDisable2fa(true);
               } else {
-                onSetup2fa();
+                setTotpCode('');
+                void onSetup2fa();
                 setShow2fa(true);
               }
             }}
@@ -1287,6 +1381,27 @@ export function SettingsScreen() {
           }}
           colors={colors}
         />
+        {appMode === 'online' && (
+          <Row
+            label={t('settings.logout')}
+            onPress={() => {
+              Alert.alert(t('settings.logout'), t('settings.logout_confirm'), [
+                { text: t('common.cancel'), style: 'cancel' },
+                {
+                  text: t('settings.logout'),
+                  style: 'destructive',
+                  onPress: () => {
+                    void logout().finally(() => {
+                      navigation.reset({ index: 0, routes: [{ name: 'Unlock' }] });
+                    });
+                  },
+                },
+              ]);
+            }}
+            colors={colors}
+            danger
+          />
+        )}
       </Section>
 
       <Section title={t('settings.about_section')} colors={colors}>
@@ -1365,6 +1480,14 @@ export function SettingsScreen() {
                   )}
                 </View>
               ))}
+              {devices.some((d) => !d.isCurrent && d.hasRefreshToken) && (
+                <TouchableOpacity
+                  style={[styles.kickBtn, { alignSelf: 'center', marginTop: 12 }]}
+                  onPress={revokeOtherDevices}
+                >
+                  <Text style={styles.kickBtnText}>{t('settings.devices_kick_all')}</Text>
+                </TouchableOpacity>
+              )}
             </ScrollView>
           )}
         </View>
@@ -1612,6 +1735,102 @@ export function SettingsScreen() {
           ) : (
             <ActivityIndicator style={{ marginTop: spacing(24) }} />
           )}
+        </View>
+      </Modal>
+
+      {/* 关闭两步验证 Modal（输入当前 6 位验证码） */}
+      <Modal visible={showDisable2fa} animationType="slide" transparent={false}>
+        <View style={styles.modalContainer}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>{t('settings.totp_disable_title')}</Text>
+            <TouchableOpacity
+              onPress={() => {
+                if (!disableBusy) {
+                  setShowDisable2fa(false);
+                  setDisableCode('');
+                }
+              }}
+            >
+              <Icon name="close" size={18} color={colors.muted} />
+            </TouchableOpacity>
+          </View>
+          <Text style={styles.modalHint}>{t('settings.totp_disable_detail')}</Text>
+          <FTextInput
+            style={styles.pwInput}
+            placeholder={t('settings.totp_code_placeholder')}
+            keyboardType="number-pad"
+            maxLength={6}
+            value={disableCode}
+            onChangeText={setDisableCode}
+            placeholderTextColor={colors.muted}
+          />
+          <TouchableOpacity
+            style={[styles.modalButton, disableCode.length !== 6 && { opacity: 0.5 }]}
+            onPress={() => void onDisable2fa()}
+            disabled={disableBusy || disableCode.length !== 6}
+          >
+            {disableBusy ? (
+              <ActivityIndicator color="white" />
+            ) : (
+              <Text style={styles.modalButtonText}>{t('settings.totp_disable_btn')}</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      </Modal>
+
+      {/* 服务端诊断查看 / 清除 Modal */}
+      <Modal visible={showDiagnostics} animationType="slide" transparent={false}>
+        <View style={styles.modalContainer}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>{t('settings.diagnostics_view')}</Text>
+            <TouchableOpacity onPress={() => setShowDiagnostics(false)}>
+              <Icon name="close" size={18} color={colors.muted} />
+            </TouchableOpacity>
+          </View>
+          <Text style={styles.modalHint}>{t('settings.diagnostics_view_hint')}</Text>
+          {diagLoading ? (
+            <View style={{ padding: spacing(24), alignItems: 'center' }}>
+              <ActivityIndicator color={colors.mint600} />
+            </View>
+          ) : (
+            <ScrollView style={{ flex: 1 }}>
+              {diagEvents.length === 0 ? (
+                <Text style={[styles.modalHint, { textAlign: 'center', marginTop: 24 }]}>
+                  {t('settings.diagnostics_empty')}
+                </Text>
+              ) : (
+                diagEvents.map((e) => {
+                  const diagText = e.message; // error-text-scope: payload
+                  return (
+                    <View key={e.id} style={styles.diagRow}>
+                      <Text style={styles.diagMeta}>
+                        {e.kind} · {e.client_version} · {formatDateTimeStamp(e.created_at)}
+                      </Text>
+                      <Text style={styles.diagMessage}>{diagText}</Text>
+                      {e.stack ? (
+                        <Text style={styles.diagStack} numberOfLines={4}>
+                          {e.stack}
+                        </Text>
+                      ) : null}
+                    </View>
+                  );
+                })
+              )}
+            </ScrollView>
+          )}
+          {diagEvents.length > 0 ? (
+            <TouchableOpacity
+              style={[styles.modalButton, diagClearing && { opacity: 0.5 }]}
+              disabled={diagClearing}
+              onPress={onClearDiagnostics}
+            >
+              {diagClearing ? (
+                <ActivityIndicator color="white" />
+              ) : (
+                <Text style={styles.modalButtonText}>{t('settings.diagnostics_clear_btn')}</Text>
+              )}
+            </TouchableOpacity>
+          ) : null}
         </View>
       </Modal>
     </ScrollView>
@@ -1865,5 +2084,14 @@ function makeStyles(c: ReturnType<typeof useColors>) {
       color: c.fg,
       marginBottom: 12,
     },
+    diagRow: {
+      paddingVertical: 10,
+      borderBottomColor: c.border,
+      borderBottomWidth: 1,
+      gap: 4,
+    },
+    diagMeta: { fontSize: 11, color: c.muted },
+    diagMessage: { fontSize: 13, color: c.fg },
+    diagStack: { fontSize: 11, color: c.muted },
   });
 }

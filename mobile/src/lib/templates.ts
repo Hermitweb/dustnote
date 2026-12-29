@@ -10,7 +10,7 @@
  */
 
 import { PRESET_TEMPLATES, fillTemplatePlaceholders, type Template } from '@dustnote/shared';
-import { decryptNote } from './envelope';
+import { decryptNote, packEnvelope } from './envelope';
 import { api } from '../api';
 import { useModeStore } from './mode-store';
 import i18n from './i18n';
@@ -26,6 +26,60 @@ export async function loadTemplates(): Promise<Template[]> {
   } catch {
     return PRESET_TEMPLATES;
   }
+}
+
+export interface CustomTemplateMeta {
+  name: string;
+  description?: string;
+  icon?: string;
+  sortOrder?: number;
+}
+
+/** 把当前笔记明文保存为自定义模板（E2EE：用 masterKey 加密，无 AAD，与 web 一致） */
+export async function createCustomTemplate(
+  masterKey: Uint8Array,
+  meta: CustomTemplateMeta,
+  content: string
+): Promise<string> {
+  const cipher = await packEnvelope(masterKey, {
+    title: meta.name,
+    content,
+    tags: [],
+  });
+  const r = await api.post<{ id: string }>('/templates', {
+    name: meta.name,
+    description: meta.description ?? '',
+    category: 'custom',
+    icon: meta.icon ?? 'note',
+    content: cipher,
+    sortOrder: meta.sortOrder ?? 100,
+  });
+  return r.id;
+}
+
+/** 更新自定义模板元数据（可选同时替换加密内容） */
+export async function updateCustomTemplate(
+  id: string,
+  meta: CustomTemplateMeta,
+  content?: string,
+  masterKey?: Uint8Array | null
+): Promise<void> {
+  const body: Record<string, unknown> = {
+    name: meta.name,
+    description: meta.description ?? '',
+    icon: meta.icon ?? 'note',
+    sortOrder: meta.sortOrder ?? 100,
+  };
+  if (content !== undefined) {
+    if (!masterKey) throw new Error(i18n.t('common.not_unlocked'));
+    body.content = await packEnvelope(masterKey, { title: meta.name, content, tags: [] });
+  }
+  await api.patch(`/templates/${id}`, body);
+}
+
+/** 删除自定义模板（预设模板由服务端拒绝） */
+export async function deleteCustomTemplate(id: string): Promise<void> {
+  await api.delete(`/templates/${id}`);
 }
 
 /**

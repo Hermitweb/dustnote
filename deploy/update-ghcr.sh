@@ -4,7 +4,7 @@
 #
 # 用法（在部署目录执行即可，脚本会自己定位仓库根的 compose 与 .env）：
 #   bash deploy/update-ghcr.sh              # 查 GitHub 最新 release → 改 .env → pull → 重建 → 校验
-#   bash deploy/update-ghcr.sh 2.5.55       # 指定版本
+#   bash deploy/update-ghcr.sh 2.5.56       # 指定版本
 #   bash deploy/update-ghcr.sh --check      # 只对比当前/最新版本，不做任何变更
 #
 # 行为：

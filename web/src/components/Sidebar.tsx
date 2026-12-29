@@ -9,7 +9,8 @@ import { Logo } from './Logo';
 import { Icon, IconText, labelIcon } from './Icon';
 import { RailLabelTip } from './RailLabelTip';
 import { ConfirmDialog } from './ConfirmDialog';
-import JSZip from 'jszip';
+// JSZip 动态 import（性能）：仅「导出文件夹为 zip」用得到,静态 import 会把
+// ~95KB 打进首屏必经的 Sidebar bundle。按需加载,导出时再取。
 import { exportAsMarkdown, downloadBlob, parseNoteFile, detectFormat } from '../lib/io-client';
 import { restoreNoteImages } from '../lib/image-store';
 import { apiErrorCode, MAX_FOLDER_DEPTH, type Folder, type NoteRow } from '@dustnote/shared';
@@ -39,6 +40,7 @@ export function Sidebar() {
   const createNote = useStore((s) => s.createNote);
   const deleteFolder = useStore((s) => s.deleteFolder);
   const renameFolder = useStore((s) => s.renameFolder);
+  const updateFolder = useStore((s) => s.updateFolder);
   const moveFolder = useStore((s) => s.moveFolder);
   const reorderFolders = useStore((s) => s.reorderFolders);
   const selectNote = useStore((s) => s.selectNote);
@@ -138,6 +140,10 @@ export function Sidebar() {
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; target: CtxTarget } | null>(null);
   const [renameTarget, setRenameTarget] = useState<CtxTarget | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [renameIcon, setRenameIcon] = useState('folder');
+  const [renameBranch, setRenameBranch] = useState<'work' | 'personal'>('work');
+  const [newFolderIcon, setNewFolderIcon] = useState('folder');
+  const [newFolderBranch, setNewFolderBranch] = useState<'work' | 'personal'>('work');
   const [moveTarget, setMoveTarget] = useState<CtxTarget | null>(null);
   const [importTargetFolderId, setImportTargetFolderId] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -405,7 +411,12 @@ export function Sidebar() {
       }
     }
     try {
-      await createFolder(name, parentId ? { parentId } : undefined);
+      await createFolder(
+        name,
+        parentId
+          ? { parentId, icon: newFolderIcon }
+          : { icon: newFolderIcon, branch: newFolderBranch }
+      );
     } catch (err) {
       // 服务端码在 ApiException.err.code（此前读 err.code → 恒为 undefined，
       // 该友好提示是死代码，实际一直落到下面的原始文案分支）
@@ -427,7 +438,16 @@ export function Sidebar() {
     if (!name) return;
     try {
       if (renameTarget.type === 'folder') {
-        await renameFolder(renameTarget.id, name);
+        const isTop = renameTarget.parentId === null;
+        if (updateFolder) {
+          await updateFolder(renameTarget.id, {
+            name,
+            icon: renameIcon,
+            ...(isTop ? { branch: renameBranch } : {}),
+          });
+        } else {
+          await renameFolder(renameTarget.id, name);
+        }
       } else {
         const plain = notesPlain.get(renameTarget.id);
         await updateNote(renameTarget.id, { title: name, content: plain?.content ?? '' });
@@ -511,6 +531,7 @@ export function Sidebar() {
         toast.success(t('sidebar.exported'));
       } else {
         // 导出文件夹下所有笔记（含子文件夹）为一个 zip
+        const { default: JSZip } = await import('jszip');
         const scopeIds = collectFolderIds(folders, target.id);
         const zip = new JSZip();
         let count = 0;
@@ -714,30 +735,68 @@ export function Sidebar() {
 
               {/* 新建顶层文件夹输入框 */}
               {showNewFolder && (
-                <div className="mb-2 flex gap-1 px-2">
-                  <input
-                    value={newFolderName}
-                    onChange={(e) => setNewFolderName(e.target.value)}
-                    autoFocus
-                    placeholder={t('sidebar.folder_name_placeholder')}
-                    className="flex-1 rounded border border-surface-border bg-surface-bg px-2 py-1 text-xs"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') void doCreateFolder(null);
-                      if (e.key === 'Escape') cancelNewFolder();
-                    }}
-                  />
-                  <button
-                    onClick={() => void doCreateFolder(null)}
-                    className="rounded bg-accent-strong px-2 py-1 text-xs font-medium text-accent-strong-on hover:bg-accent-strong-hover"
-                  >
-                    <Icon name="check" size={14} />
-                  </button>
-                  <button
-                    onClick={cancelNewFolder}
-                    className="rounded border border-surface-border px-2 py-1 text-xs text-surface-muted hover:bg-surface-bg"
-                  >
-                    <Icon name="close" size={14} />
-                  </button>
+                <div className="mb-2 space-y-1 px-2">
+                  <div className="flex gap-1">
+                    <input
+                      value={newFolderName}
+                      onChange={(e) => setNewFolderName(e.target.value)}
+                      autoFocus
+                      placeholder={t('sidebar.folder_name_placeholder')}
+                      className="flex-1 rounded border border-surface-border bg-surface-bg px-2 py-1 text-xs"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void doCreateFolder(null);
+                        if (e.key === 'Escape') cancelNewFolder();
+                      }}
+                    />
+                    <button
+                      onClick={() => void doCreateFolder(null)}
+                      className="rounded bg-accent-strong px-2 py-1 text-xs font-medium text-accent-strong-on hover:bg-accent-strong-hover"
+                    >
+                      <Icon name="check" size={14} />
+                    </button>
+                    <button
+                      onClick={cancelNewFolder}
+                      className="rounded border border-surface-border px-2 py-1 text-xs text-surface-muted hover:bg-surface-bg"
+                    >
+                      <Icon name="close" size={14} />
+                    </button>
+                  </div>
+                  <div className="flex gap-1">
+                    <select
+                      aria-label={t('sidebar.icon_label')}
+                      title={t('sidebar.icon_label')}
+                      value={newFolderIcon}
+                      onChange={(e) => setNewFolderIcon(e.target.value)}
+                      className="rounded border border-surface-border bg-surface-bg px-1 py-0.5 text-xs"
+                    >
+                      {[
+                        'folder',
+                        'note',
+                        'briefcase',
+                        'archive',
+                        'star',
+                        'tag',
+                        'layers',
+                        'cloud',
+                        'rocket',
+                        'shield-check',
+                      ].map((ic) => (
+                        <option key={ic} value={ic}>
+                          {ic}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label={t('sidebar.branch_label')}
+                      title={t('sidebar.branch_label')}
+                      value={newFolderBranch}
+                      onChange={(e) => setNewFolderBranch(e.target.value as 'work' | 'personal')}
+                      className="flex-1 rounded border border-surface-border bg-surface-bg px-1 py-0.5 text-xs"
+                    >
+                      <option value="work">{t('sidebar.branch_work')}</option>
+                      <option value="personal">{t('sidebar.branch_personal')}</option>
+                    </select>
+                  </div>
                 </div>
               )}
 
@@ -1269,6 +1328,11 @@ export function Sidebar() {
                   onClick={() => {
                     setRenameTarget(ctxMenu.target);
                     setRenameValue(ctxMenu.target.name);
+                    if (ctxMenu.target.type === 'folder') {
+                      const f = folders.find((x) => x.id === ctxMenu.target.id);
+                      setRenameIcon(f?.icon || 'folder');
+                      setRenameBranch((f?.branch as 'work' | 'personal') || 'work');
+                    }
                     closeCtxMenu();
                   }}
                 />
@@ -1379,6 +1443,46 @@ export function Sidebar() {
               }}
               className="w-full rounded-lg border border-surface-border bg-surface-bg px-3 py-2 text-sm text-surface-fg focus:border-accent"
             />
+            {renameTarget.type === 'folder' && (
+              <div className="mt-2 flex gap-2">
+                <select
+                  aria-label={t('sidebar.icon_label')}
+                  title={t('sidebar.icon_label')}
+                  value={renameIcon}
+                  onChange={(e) => setRenameIcon(e.target.value)}
+                  className="rounded-lg border border-surface-border bg-surface-bg px-2 py-1.5 text-sm text-surface-fg"
+                >
+                  {[
+                    'folder',
+                    'note',
+                    'briefcase',
+                    'archive',
+                    'star',
+                    'tag',
+                    'layers',
+                    'cloud',
+                    'rocket',
+                    'shield-check',
+                  ].map((ic) => (
+                    <option key={ic} value={ic}>
+                      {ic}
+                    </option>
+                  ))}
+                </select>
+                {renameTarget.parentId === null && (
+                  <select
+                    aria-label={t('sidebar.branch_label')}
+                    title={t('sidebar.branch_label')}
+                    value={renameBranch}
+                    onChange={(e) => setRenameBranch(e.target.value as 'work' | 'personal')}
+                    className="flex-1 rounded-lg border border-surface-border bg-surface-bg px-2 py-1.5 text-sm text-surface-fg"
+                  >
+                    <option value="work">{t('sidebar.branch_work')}</option>
+                    <option value="personal">{t('sidebar.branch_personal')}</option>
+                  </select>
+                )}
+              </div>
+            )}
             <div className="mt-3 flex gap-2">
               <button
                 onClick={() => void confirmRename()}

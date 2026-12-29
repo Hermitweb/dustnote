@@ -627,4 +627,23 @@ export const migrations: Migration[] = [
       `);
     },
   },
+  {
+    id: 23,
+    name: 'client-state',
+    up: (db) => {
+      // 跨端功能配置与操作状态：每用户一份文档（settings 开关 + state 操作状态），
+      // version 单调递增用于多端乐观锁冲突重放。json 列存 JSON 文本。
+      db.prepare(
+        `CREATE TABLE IF NOT EXISTS client_state (
+          user_id       TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          version       INTEGER NOT NULL DEFAULT 0,
+          settings_json TEXT NOT NULL DEFAULT '{}',
+          state_json    TEXT NOT NULL DEFAULT '{}',
+          updated_by    TEXT NOT NULL DEFAULT 'server',
+          updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+        )`
+      ).run();
+      db.prepare(`UPDATE meta SET value = '23' WHERE key = 'schema_version'`).run();
+    },
+  },
 ];

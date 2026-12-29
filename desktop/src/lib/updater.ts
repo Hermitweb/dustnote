@@ -66,11 +66,40 @@ function isNewerVersion(latest: string, current: string): boolean {
   return false;
 }
 
+interface ManifestArtifact {
+  url?: string;
+  hash?: string;
+}
+
+interface ManifestResponse {
+  latest?: {
+    version?: string;
+    mandatory?: boolean;
+    artifacts?: {
+      desktop?: {
+        windows?: ManifestArtifact;
+        windowsArm64?: ManifestArtifact;
+        macos?: ManifestArtifact;
+        linux?: ManifestArtifact;
+      };
+    };
+  };
+  minClientVersion?: string;
+  recommendedClientVersion?: string;
+  forceUpdateVersion?: string | null;
+  maintenance?: { window?: string; impact?: string } | null;
+}
+
 /** 拉取自建 update-manifest（与 web 端 useUpdateCheck 同源，无限流问题） */
 async function fetchManifest(): Promise<{
   latestVersion: string;
   installerUrl: string | null;
   installerSha256: string | null;
+  minClientVersion: string | null;
+  recommendedClientVersion: string | null;
+  forceUpdateVersion: string | null;
+  mandatory: boolean;
+  maintenance: { window?: string; impact?: string } | null;
 }> {
   const { serverUrl } = useModeStore.getState();
   if (!serverUrl) throw Object.assign(new Error(i18n.t('updater.no_server')), { kind: 'NoServer' });
@@ -88,31 +117,58 @@ async function fetchManifest(): Promise<{
       },
       signal: controller.signal,
     });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const m = (await r.json()) as {
-      latest?: {
-        version?: string;
-        artifacts?: {
-          desktop?: {
-            windows?: { url?: string; hash?: string };
-            windowsArm64?: { url?: string; hash?: string };
-          };
-        };
+    if (r.status === 503) {
+      let message = i18n.t('update.maintenance_notice');
+      try {
+        const body = (await r.json()) as { message?: string };
+        if (body.message) message = body.message;
+      } catch {
+        /* ignore */
+      }
+      throw Object.assign(new Error(message), { kind: 'Maintenance' });
+    }
+    if (r.status === 410) {
+      const body = (await r.json().catch(() => ({}))) as {
+        message?: string;
+        updateUrl?: string;
+        forceUpdateVersion?: string;
       };
-    };
+      throw Object.assign(new Error(body.message ?? 'client_version_eol'), {
+        kind: 'ForceUpdate',
+        updateUrl: body.updateUrl,
+        forceUpdateVersion: body.forceUpdateVersion,
+      });
+    }
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const m = (await r.json()) as ManifestResponse;
     const latestVersion = m.latest?.version ?? '';
     if (!latestVersion) throw new Error(i18n.t('updater.manifest_version'));
     // 按本机 CPU 架构选安装包：Rust std::env::consts::ARCH（Windows ARM64 上
     // navigator UA 会伪装 x64，不能依赖浏览器判断）；旧服务器清单没有
-    // windowsArm64 字段时回退 x64 包。
+    // windowsArm64 字段时回退 x64 包。macOS/Linux 按 UA 选择对应产物。
     const arch = await invoke<string>('app_arch');
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent.toLowerCase() : '';
     const desktopArt = m.latest?.artifacts?.desktop;
-    const target =
-      arch === 'aarch64' ? (desktopArt?.windowsArm64 ?? desktopArt?.windows) : desktopArt?.windows;
+    let target: ManifestArtifact | undefined;
+    if (ua.includes('mac')) {
+      target = desktopArt?.macos;
+    } else if (ua.includes('linux')) {
+      target = desktopArt?.linux;
+    } else {
+      target =
+        arch === 'aarch64'
+          ? (desktopArt?.windowsArm64 ?? desktopArt?.windows)
+          : desktopArt?.windows;
+    }
     return {
       latestVersion,
       installerUrl: target?.url ?? null,
       installerSha256: target?.hash ?? null,
+      minClientVersion: m.minClientVersion ?? null,
+      recommendedClientVersion: m.recommendedClientVersion ?? null,
+      forceUpdateVersion: m.forceUpdateVersion ?? null,
+      mandatory: m.latest?.mandatory === true,
+      maintenance: m.maintenance ?? null,
     };
   } finally {
     clearTimeout(timer);
@@ -138,8 +194,40 @@ export function registerUpdaterApi(): void {
   const api: UpdaterApi = {
     checkForUpdates: async () => {
       const currentVersion = await invoke<string>('app_version');
-      const m = await fetchManifest();
-      const updateAvailable = isNewerVersion(m.latestVersion, currentVersion);
+      let m: Awaited<ReturnType<typeof fetchManifest>>;
+      try {
+        m = await fetchManifest();
+      } catch (e) {
+        const err = e as UpdaterError & { updateUrl?: string; forceUpdateVersion?: string };
+        if (err?.kind === 'ForceUpdate') {
+          return {
+            updateAvailable: true,
+            targetVersion: err.forceUpdateVersion ?? null,
+            currentVersion,
+            isDowngrade: false,
+            forceUpdate: true,
+            updateUrl: err.updateUrl,
+            message: err.message,
+          };
+        }
+        throw e;
+      }
+      // 政策字段：低于 forceUpdateVersion / minClientVersion 为强制升级；
+      // 低于 recommendedClientVersion 或 latest 更新/标 mandatory 都提示更新。
+      const forceFloor = [m.forceUpdateVersion, m.minClientVersion]
+        .filter((v): v is string => !!v)
+        .filter((v) => isNewerVersion(v, currentVersion))
+        .sort((a, b) => (isNewerVersion(a, b) ? -1 : 1))[0];
+      const forceUpdate = !!forceFloor;
+      const recommendedRequired =
+        !!m.recommendedClientVersion && isNewerVersion(m.recommendedClientVersion, currentVersion);
+      const latestNewer = isNewerVersion(m.latestVersion, currentVersion);
+      const updateAvailable = latestNewer || recommendedRequired || forceUpdate;
+      const targetVersion = forceUpdate
+        ? forceFloor
+        : recommendedRequired
+          ? m.recommendedClientVersion
+          : m.latestVersion;
       if (updateAvailable && m.installerUrl) {
         cachedInstallerUrl = m.installerUrl;
         // hash 空串归一为 null：服务端 manifest 的 hash 是占位空串，
@@ -151,9 +239,12 @@ export function registerUpdaterApi(): void {
       }
       return {
         updateAvailable,
-        targetVersion: updateAvailable ? m.latestVersion : null,
+        targetVersion: updateAvailable ? targetVersion : null,
         currentVersion,
         isDowngrade: false,
+        forceUpdate,
+        mandatory: m.mandatory,
+        message: m.maintenance?.impact,
       };
     },
     downloadUpdates: async () => {

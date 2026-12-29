@@ -65,7 +65,7 @@ export function PickSheet(props: {
         onClick={(e) => e.stopPropagation()}
       >
         {props.title && <Text className="menu-title">{props.title}</Text>}
-        <ScrollView scrollY className="menu-scroll" enhanced showScrollbar={false}>
+        <ScrollView scrollY className="menu-scroll" enhanced enablePassive showScrollbar={false}>
           {props.items.map((it) => (
             <Text
               key={it.key}

@@ -23,11 +23,13 @@ import { tagsRouter } from './routes/tags.js';
 import { sharesRouter, publicSharesRouter } from './routes/shares.js';
 import { exportRouter } from './routes/export.js';
 import { preferencesRouter } from './routes/preferences.js';
+import { clientStateRouter } from './routes/client-state.js';
 import { templatesRouter } from './routes/templates.js';
 import { devicesRouter } from './routes/devices.js';
 import { accountRouter } from './routes/account.js';
 import { serverConfigRouter } from './routes/server-config.js';
 import { adminRouter } from './routes/admin.js';
+import { adminClientStateRouter } from './routes/admin-client-state.js';
 import { adminAuthMiddleware } from './middleware/admin-auth.js';
 import { diagnosticsIngestRouter, diagnosticsViewRouter } from './routes/diagnostics.js';
 
@@ -165,9 +167,14 @@ export function createApp(): Application {
           };
         },
       },
-      customLogLevel: (_req, res, err) => {
+      customLogLevel: (req, res, err) => {
         if (err || res.statusCode >= 500) return 'error';
         if (res.statusCode >= 400) return 'warn';
+        // 高频探针静音（性能）：Docker HEALTHCHECK 每 30s、Prometheus 每 15s
+        // 各打一次 /health 与 /metrics，全走 info 级别时生产日志被探针刷屏——
+        // 日志量即 CPU/磁盘占用。4xx+ 仍照常告警（探针失败必须可见）。
+        const p = req.originalUrl?.split('?')[0] ?? req.url;
+        if (p === '/api/v1/health' || p === '/metrics') return 'silent';
         return 'info';
       },
     })
@@ -253,6 +260,8 @@ export function createApp(): Application {
   );
   app.use('/api/v1/admin', adminAuthMiddleware);
   app.use('/api/v1', adminRouter);
+  // 管理台修改用户跨端配置/操作状态（服务端修改入口，立即广播 state_changed）
+  app.use('/api/v1', adminClientStateRouter);
 
   // 诊断上报接收（OBS-R03，见 routes/diagnostics.ts）：崩溃多发生在鉴权链路,
   // 接收端必须匿名可达;单独限流 10/min/IP 防滥用。查看/清空在鉴权后注册。
@@ -371,6 +380,8 @@ export function createApp(): Application {
   );
   app.use('/api/v1', exportRouter);
   app.use('/api/v1', preferencesRouter);
+  // 跨端功能配置与操作状态（settings/state 文档 + 乐观锁冲突重放 + WS 广播）
+  app.use('/api/v1', clientStateRouter);
   app.use('/api/v1', templatesRouter);
   // 设备管理 + 账户管理（GDPR Article 17/20）
   app.use('/api/v1', devicesRouter);

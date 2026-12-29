@@ -65,6 +65,27 @@ vi.mock('../lib/slash-commands', () => ({
   filterSlashCommands: (...a: unknown[]) => H.filterSlashCommands(...a),
 }));
 vi.mock('../lib/platform', () => ({ isTauri: () => false }));
+// 跨端配置/操作状态同步：单测只验证 Editor 渲染，避免真实同步引擎发起网络/重试定时器
+vi.mock('../lib/client-state-sync', () => ({
+  clientStateSync: {
+    setState: vi.fn(() => false),
+    setSettings: vi.fn(() => false),
+    getSnapshot: () => ({
+      version: 0,
+      updatedAt: null,
+      updatedBy: 'server',
+      settings: {},
+      state: {},
+    }),
+  },
+  useClientState: () => ({
+    version: 0,
+    updatedAt: null,
+    updatedBy: 'server',
+    settings: {},
+    state: {},
+  }),
+}));
 
 vi.mock('react-i18next', () => ({
   initReactI18next: { type: '3rdparty', init: () => {} },

@@ -12,6 +12,8 @@ export * from './constants.js';
 export * from './version.js';
 export * from './update-check.js';
 export * from './types.js';
+// 跨端功能配置与操作状态（服务端 /client-state 文档 + 补丁/冲突重放纯函数）
+export * from './client-state.js';
 export * from './crypto.js';
 export * from './api.js';
 // v2.0.0 单机/联机双模式

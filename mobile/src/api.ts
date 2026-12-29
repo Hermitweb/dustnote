@@ -17,6 +17,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Keychain from 'react-native-keychain';
 import { DEFAULT_BASE_URL, resolveBaseUrl } from './lib/mode-store';
 import { APP_VERSION } from './lib/version';
+import { forceUpdateFromError, reportForceUpdate } from './lib/force-update';
 
 let deviceId: string | null = null;
 
@@ -268,6 +269,11 @@ const requestImpl: RequestMethod = async function (
     // H-E：排除 /auth/ 自身（unlock 密码错误也是 401,不能触发会话过期接管）
     // 状态码取法见 httpStatusOf（曾误读顶层 .status 致本路径整体失效）
     const status = httpStatusOf(err);
+    // 全局 410 拦截：服务端判定客户端版本 EOL → 弹出阻断页
+    if (status === 410) {
+      const info = forceUpdateFromError(err);
+      if (info) reportForceUpdate(info);
+    }
     if (status === 401 && !path.startsWith('/auth/')) {
       // H1：三态判定——只有「终态失效」才交回 auth store 锁屏；瞬时失败
       // （网络/超时/5xx/429）原样上抛,由页面显示网络错误。此前把任何

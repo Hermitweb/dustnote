@@ -54,6 +54,7 @@ const ALLOWLIST = [
   // ── 诊断/上报载荷：message 进的是队列/日志/logcat，不是 toast ──
   'web/src/lib/error-reporter.ts', // 诊断事件队列（enqueueDiagEvent 的本体）
   'mobile/src/lib/diagnostics.ts', // 同上：recordDiagEvent 载荷 + 队列去重比较
+  'miniprogram/src/lib/diagnostics.ts', // 同上（小程序端）：诊断上报载荷 + 队列去重比较
   // ── 非服务端异常的载荷序列化（errorText 无从分桶）──
   'web/src/lib/argon2-worker.ts', // worker postMessage 协议字段（{id, error}），主线程重包 Error
   'web/src/lib/use-update-check.ts', // 更新检查结果 {status:'error', message} 载荷

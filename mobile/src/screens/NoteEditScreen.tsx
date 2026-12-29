@@ -35,9 +35,6 @@ import type { RootStackParamList } from '../App';
 import {
   decryptString,
   encryptString,
-  randomBytes,
-  wrapKey,
-  toBase64Url,
   PRESET_TEMPLATES,
   noteAad,
   type Ciphertext,
@@ -49,12 +46,21 @@ import {
 } from '@dustnote/shared';
 import { useAuthStore } from '../state/auth';
 import { buildClientHeaders } from '../api';
+
 import { useModeStore } from '../lib/mode-store';
 import { createRepository } from '../lib/repository';
 import { MarkdownView } from '../components/MarkdownView';
 import { enqueueOffline, flushOfflineQueue, isNetworkError } from '../lib/offline-queue';
 import { parseEnvelope } from '../lib/envelope';
-import { loadTemplates, resolveTemplateContent } from '../lib/templates';
+import {
+  loadTemplates,
+  resolveTemplateContent,
+  createCustomTemplate,
+  updateCustomTemplate,
+  deleteCustomTemplate,
+} from '../lib/templates';
+import { createShareUrl, type CreateShareOptions } from '../lib/share';
+import { ShareOptionsModal } from '../components/ShareOptionsModal';
 import { useColors } from '../theme';
 import { SlashCommandMenu } from '../components/SlashCommandMenu';
 import { filterSlashCommands, resolveSlashCommand } from '../lib/slash-commands';
@@ -63,6 +69,7 @@ import { startVoice, stopVoice } from '../lib/voice';
 import { Icon } from '../components/Icon';
 import { IconOrText } from '../components/Icon';
 import { COMPACT_LIST_PERF } from '../lib/list-perf';
+import { clientStateSync, getOwnDeviceId, useClientState } from '../lib/client-state-sync';
 
 interface NoteEnvelope {
   v: number;
@@ -101,6 +108,19 @@ export function NoteEditScreen() {
   const [showTemplates, setShowTemplates] = useState(false);
   // 预设 + 联机自定义模板（M5：此前只用内置预设，web 创建的自定义模板不可见）
   const [templates, setTemplates] = useState<Template[]>(PRESET_TEMPLATES);
+  // 自定义模板元数据编辑（创建 / 编辑）
+  const [templateEditor, setTemplateEditor] = useState<{
+    mode: 'create' | 'edit';
+    id?: string;
+    name: string;
+    description: string;
+    icon: string;
+    includeContent: boolean;
+  } | null>(null);
+  const [templateBusy, setTemplateBusy] = useState(false);
+  // 分享选项（密码 / 有效期）
+  const [showShareOptions, setShowShareOptions] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
   // 历史版本 Modal
   const [showHistory, setShowHistory] = useState(false);
   const [versions, setVersions] = useState<NoteVersionMeta[]>([]);
@@ -118,6 +138,30 @@ export function NoteEditScreen() {
   const [preview, setPreview] = useState(!route.params.startInEdit);
   // 离线入队标记（保存失败且网络不可用）
   const [offlineQueued, setOfflineQueued] = useState(false);
+  // 跨端操作状态（服务端 /client-state）：打开/编辑笔记双向同步
+  const clientState = useClientState();
+  useEffect(() => {
+    clientStateSync.setState({
+      openNoteId: noteId,
+      editingNoteId: preview ? null : noteId,
+      editing: !preview,
+    });
+  }, [noteId, preview]);
+  // 离开编辑页 → 标记未打开（注意：只在卸载时执行，不随 preview 切换触发）
+  useEffect(
+    () => () => {
+      clientStateSync.setState({ openNoteId: null, editingNoteId: null, editing: false });
+    },
+    []
+  );
+  // 远端操作状态：其他端（或服务端管理台）切换编辑/预览 → 同步本端模式
+  useEffect(() => {
+    if (clientState.updatedBy === getOwnDeviceId()) return;
+    if (clientState.state.openNoteId !== noteId) return;
+    if (typeof clientState.state.editing !== 'boolean') return;
+    const wantPreview = !clientState.state.editing;
+    setPreview((prev) => (prev === wantPreview ? prev : wantPreview));
+  }, [clientState, noteId]);
   // 反向链接：引用当前笔记标题的其他笔记（预览模式底部展示）
   const [backlinks, setBacklinks] = useState<{ id: string; title: string }[]>([]);
 
@@ -458,7 +502,7 @@ export function NoteEditScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note, noteId, saving, repo, t]);
 
-  const onShare = useCallback(async () => {
+  const openShareOptions = useCallback(() => {
     if (!masterKey || !note) {
       Alert.alert(t('common.hint'), t('editor.share_unlock_required'));
       return;
@@ -468,45 +512,30 @@ export function NoteEditScreen() {
       Alert.alert(t('common.hint'), t('editor.share_online_only'));
       return;
     }
-    try {
-      // shareKey 只在本地生成，服务端永远见不到它
-      const shareKey = randomBytes(32);
-      const ciphertext = await encryptString(
-        shareKey,
-        JSON.stringify({ title: title || t('editor.untitled'), content })
-      );
-      const wrappedShareKey = await wrapKey(masterKey, shareKey);
+    setShowShareOptions(true);
+  }, [masterKey, note, mode, t]);
 
-      const { resolveBaseUrl } = await import('../lib/mode-store');
-      const baseUrl = resolveBaseUrl().replace(/\/api\/v1$/, '');
-      const token = useAuthStore.getState().accessToken;
-      // 服务端 version-check 要求 X-Client-* 头（缺失 400）
-      const clientHeaders = await buildClientHeaders();
-      const r = await fetch(`${baseUrl}/api/v1/shares`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-          ...clientHeaders,
-        },
-        body: JSON.stringify({
+  const onShare = useCallback(
+    async (opts: CreateShareOptions) => {
+      if (!masterKey || !note) return;
+      setShareBusy(true);
+      try {
+        const shareUrl = await createShareUrl(
+          masterKey,
           noteId,
-          ciphertext,
-          wrappedShareKey,
-        }),
-      });
-      const data = (await r.json()) as { token: string; error?: string; message?: string };
-      if (!r.ok) {
-        Alert.alert(t('editor.share_failed'), data.message ?? data.error ?? `HTTP ${r.status}`);
-        return;
+          { title: title || t('editor.untitled'), content, tags },
+          opts
+        );
+        setShowShareOptions(false);
+        await Share.share({ message: shareUrl, title: title || t('editor.share_title') });
+      } catch (err) {
+        Alert.alert(t('editor.share_failed'), errorText(err));
+      } finally {
+        setShareBusy(false);
       }
-      // 密钥放 fragment：与 web 端一致，浏览器不会把 # 之后的内容发给服务端
-      const shareUrl = `${baseUrl}/share/${data.token}#${toBase64Url(shareKey)}`;
-      await Share.share({ message: shareUrl, title: title || t('editor.share_title') });
-    } catch (err) {
-      Alert.alert(t('editor.share_failed'), errorText(err));
-    }
-  }, [masterKey, note, mode, title, content, noteId, t]);
+    },
+    [masterKey, note, noteId, title, content, tags, t]
+  );
 
   // ========== 模板选择（预设 + 联机自定义） ==========
   const onApplyTemplate = useCallback(
@@ -543,6 +572,88 @@ export function NoteEditScreen() {
       .then(setTemplates)
       .catch(() => undefined);
   }, []);
+
+  const openCreateTemplate = useCallback(() => {
+    if (mode !== 'online') {
+      Alert.alert(t('common.hint'), t('templates.standalone_hint'));
+      return;
+    }
+    setTemplateEditor({
+      mode: 'create',
+      name: title.trim() || t('editor.untitled'),
+      description: '',
+      icon: 'note',
+      includeContent: true,
+    });
+  }, [mode, title, t]);
+
+  const openEditTemplate = useCallback((tpl: Template) => {
+    setTemplateEditor({
+      mode: 'edit',
+      id: tpl.id,
+      name: tpl.name,
+      description: tpl.description,
+      icon: tpl.icon || 'note',
+      includeContent: false,
+    });
+  }, []);
+
+  const submitTemplateEditor = useCallback(async () => {
+    if (!templateEditor || templateBusy) return;
+    const name = templateEditor.name.trim();
+    if (!name) return;
+    if (!masterKey) {
+      Alert.alert(t('common.hint'), t('common.not_unlocked'));
+      return;
+    }
+    setTemplateBusy(true);
+    try {
+      const meta = {
+        name,
+        description: templateEditor.description.trim(),
+        icon: templateEditor.icon.trim() || 'note',
+      };
+      if (templateEditor.mode === 'create') {
+        await createCustomTemplate(masterKey, meta, content);
+      } else if (templateEditor.id) {
+        await updateCustomTemplate(
+          templateEditor.id,
+          meta,
+          templateEditor.includeContent ? content : undefined,
+          masterKey
+        );
+      }
+      setTemplateEditor(null);
+      setTemplates(await loadTemplates());
+    } catch (err) {
+      Alert.alert(t('templates.save_failed'), errorText(err));
+    } finally {
+      setTemplateBusy(false);
+    }
+  }, [templateEditor, templateBusy, masterKey, content, t]);
+
+  const confirmDeleteTemplate = useCallback(
+    (tpl: Template) => {
+      Alert.alert(t('templates.delete_title'), t('templates.delete_confirm', { name: tpl.name }), [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('common.delete'),
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              try {
+                await deleteCustomTemplate(tpl.id);
+                setTemplates(await loadTemplates());
+              } catch (err) {
+                Alert.alert(t('templates.delete_failed'), errorText(err));
+              }
+            })();
+          },
+        },
+      ]);
+    },
+    [t]
+  );
 
   // ========== 历史版本（简化版：联机模式直接调 API） ==========
   const onLoadHistory = useCallback(async () => {
@@ -931,7 +1042,7 @@ export function NoteEditScreen() {
                 style={styles.menuItem}
                 onPress={() => {
                   setShowMoreMenu(false);
-                  void onShare();
+                  openShareOptions();
                 }}
               >
                 <Text style={styles.menuItemText}>{t('editor.share')}</Text>
@@ -956,9 +1067,16 @@ export function NoteEditScreen() {
         <View style={styles.modalContainer}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>{t('templates.title')}</Text>
-            <TouchableOpacity onPress={() => setShowTemplates(false)}>
-              <Icon name="close" size={18} color={colors.muted} />
-            </TouchableOpacity>
+            <View style={styles.modalHeaderActions}>
+              {mode === 'online' ? (
+                <TouchableOpacity onPress={openCreateTemplate}>
+                  <Text style={styles.modalHeaderAction}>{t('templates.new_btn')}</Text>
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity onPress={() => setShowTemplates(false)}>
+                <Icon name="close" size={18} color={colors.muted} />
+              </TouchableOpacity>
+            </View>
           </View>
           <Text style={styles.modalHint}>{t('templates.subtitle')}</Text>
           <FlatList
@@ -972,11 +1090,112 @@ export function NoteEditScreen() {
                   <Text style={styles.templateName}>{item.name}</Text>
                   <Text style={styles.templateDesc}>{item.description}</Text>
                 </View>
+                {!item.isPreset ? (
+                  <>
+                    <TouchableOpacity
+                      style={styles.templateAction}
+                      onPress={() => openEditTemplate(item)}
+                      hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+                    >
+                      <Icon name="pencil" size={16} color={colors.muted} />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.templateAction}
+                      onPress={() => confirmDeleteTemplate(item)}
+                      hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+                    >
+                      <Icon name="trash" size={16} color={colors.danger} />
+                    </TouchableOpacity>
+                  </>
+                ) : null}
               </TouchableOpacity>
             )}
           />
         </View>
       </Modal>
+
+      {/* 自定义模板元数据编辑 Modal */}
+      <Modal visible={templateEditor !== null} transparent animationType="fade">
+        <TouchableOpacity
+          style={styles.menuOverlay}
+          activeOpacity={1}
+          onPress={() => setTemplateEditor(null)}
+        >
+          <View style={styles.templateEditorCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                {templateEditor?.mode === 'create'
+                  ? t('templates.create_title')
+                  : t('templates.edit_title')}
+              </Text>
+              <TouchableOpacity onPress={() => setTemplateEditor(null)}>
+                <Icon name="close" size={18} color={colors.muted} />
+              </TouchableOpacity>
+            </View>
+            <FTextInput
+              style={styles.templateInput}
+              value={templateEditor?.icon ?? ''}
+              onChangeText={(v) => setTemplateEditor((p) => (p ? { ...p, icon: v } : p))}
+              placeholder={t('templates.icon_placeholder')}
+              placeholderTextColor={colors.muted}
+            />
+            <FTextInput
+              style={styles.templateInput}
+              value={templateEditor?.name ?? ''}
+              onChangeText={(v) => setTemplateEditor((p) => (p ? { ...p, name: v } : p))}
+              placeholder={t('templates.name_placeholder')}
+              placeholderTextColor={colors.muted}
+            />
+            <FTextInput
+              style={styles.templateInput}
+              value={templateEditor?.description ?? ''}
+              onChangeText={(v) => setTemplateEditor((p) => (p ? { ...p, description: v } : p))}
+              placeholder={t('templates.description_placeholder')}
+              placeholderTextColor={colors.muted}
+            />
+            {templateEditor?.mode === 'edit' ? (
+              <TouchableOpacity
+                style={styles.templateCheckRow}
+                onPress={() =>
+                  setTemplateEditor((p) => (p ? { ...p, includeContent: !p.includeContent } : p))
+                }
+              >
+                <Icon
+                  name={templateEditor.includeContent ? 'check' : 'minus'}
+                  size={18}
+                  color={colors.muted}
+                />
+                <Text style={styles.templateCheckText}>{t('templates.replace_content')}</Text>
+              </TouchableOpacity>
+            ) : null}
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.modalBtn} onPress={() => setTemplateEditor(null)}>
+                <Text style={styles.modalBtnCancel}>{t('common.cancel')}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.modalBtn,
+                  styles.modalBtnPrimary,
+                  (!templateEditor?.name.trim() || templateBusy) && { opacity: 0.5 },
+                ]}
+                onPress={() => void submitTemplateEditor()}
+                disabled={!templateEditor?.name.trim() || templateBusy}
+              >
+                <Text style={styles.modalBtnPrimaryText}>{t('common.save')}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      <ShareOptionsModal
+        visible={showShareOptions}
+        busy={shareBusy}
+        onClose={() => {
+          if (!shareBusy) setShowShareOptions(false);
+        }}
+        onConfirm={(opts) => void onShare(opts)}
+      />
 
       {/* ========== 历史版本 Modal ========== */}
       <Modal visible={showHistory} animationType="slide" transparent={false}>
@@ -1155,6 +1374,34 @@ function makeStyles(c: ReturnType<typeof useColors>) {
     },
     modalTitle: { fontSize: 18, fontWeight: '700', color: c.fg },
     modalHint: { fontSize: 13, color: c.muted, marginBottom: 12, lineHeight: 18 },
+    modalHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    modalHeaderAction: { fontSize: 14, color: c.mint600, fontWeight: '600' },
+    templateAction: { paddingHorizontal: 6 },
+    templateEditorCard: {
+      backgroundColor: c.card,
+      borderTopLeftRadius: 16,
+      borderTopRightRadius: 16,
+      padding: 16,
+      gap: 10,
+      marginTop: 'auto',
+    },
+    templateInput: {
+      borderWidth: 1,
+      borderColor: c.border,
+      borderRadius: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      fontSize: 15,
+      color: c.fg,
+      backgroundColor: c.bg,
+    },
+    templateCheckRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 },
+    templateCheckText: { fontSize: 13, color: c.fg },
+    modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 12, marginTop: 4 },
+    modalBtn: { paddingVertical: 8, paddingHorizontal: 12 },
+    modalBtnCancel: { color: c.muted, fontSize: 14 },
+    modalBtnPrimary: { backgroundColor: c.mint600, borderRadius: 8 },
+    modalBtnPrimaryText: { color: c.onAccent, fontSize: 14, fontWeight: '600' },
     // 模板 / 历史列表行
     templateRow: {
       flexDirection: 'row',

@@ -15,7 +15,21 @@ import { getStorageUsage, cleanupCache } from '../lib/db';
 import { exportDiagnostics } from '../lib/diagnostics';
 import { isTauri } from '../lib/platform';
 import { getGraceUnlockMin, setGraceUnlockMin } from '../lib/grace-unlock';
+import { api } from '../lib/store-helpers';
+import { errorText } from '../lib/error-text';
 import { Icon } from './Icon';
+
+interface ServerDiagnosticEvent {
+  id: number;
+  kind: string;
+  message: string;
+  stack: string | null;
+  platform: string;
+  client_version: string;
+  device_model: string | null;
+  os_version: string | null;
+  created_at: string;
+}
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B';
@@ -31,6 +45,36 @@ export function DiagnosticsPanel() {
   const [cleanFailed, setCleanFailed] = useState(false);
   const [graceMin, setGraceMin] = useState(0);
   const desktop = isTauri();
+  const [serverEvents, setServerEvents] = useState<ServerDiagnosticEvent[] | null>(null);
+  const [serverLoading, setServerLoading] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+
+  const loadServerDiagnostics = async () => {
+    setServerLoading(true);
+    setServerError(null);
+    try {
+      const r = await api().get<{ events: ServerDiagnosticEvent[] }>('/diagnostics');
+      setServerEvents(r.events ?? []);
+    } catch (err) {
+      setServerError(errorText(err));
+    } finally {
+      setServerLoading(false);
+    }
+  };
+
+  const clearServerDiagnostics = async () => {
+    if (!confirm(t('settings.diagnostics_server_clear_confirm'))) return;
+    setServerLoading(true);
+    setServerError(null);
+    try {
+      await api().delete('/diagnostics');
+      setServerEvents([]);
+    } catch (err) {
+      setServerError(errorText(err));
+    } finally {
+      setServerLoading(false);
+    }
+  };
 
   useEffect(() => {
     void getStorageUsage().then(setUsage);
@@ -96,6 +140,53 @@ export function DiagnosticsPanel() {
         </button>
       </div>
       {cleanFailed && <div className="mt-1 text-danger">{t('settings.cache_clean_failed')}</div>}
+
+      {/* 服务端诊断记录（查看 / 清除） */}
+      <div className="mt-3 border-t border-surface-border pt-2">
+        <div className="mb-1 flex items-center justify-between">
+          <span className="font-semibold text-surface-fg">
+            {t('settings.diagnostics_server_title')}
+          </span>
+          <div className="flex gap-1">
+            <button
+              onClick={() => void loadServerDiagnostics()}
+              disabled={serverLoading}
+              className="rounded border border-surface-border px-2 py-0.5 text-xs text-surface-fg hover:bg-surface-bg disabled:opacity-50"
+            >
+              {t('settings.diagnostics_server_refresh')}
+            </button>
+            {serverEvents && serverEvents.length > 0 && (
+              <button
+                onClick={() => void clearServerDiagnostics()}
+                disabled={serverLoading}
+                className="rounded border border-danger/40 px-2 py-0.5 text-xs text-danger hover:bg-danger-soft disabled:opacity-50"
+              >
+                {t('settings.diagnostics_server_clear')}
+              </button>
+            )}
+          </div>
+        </div>
+        <p className="mb-1 text-surface-muted">{t('settings.diagnostics_server_hint')}</p>
+        {serverError && <div className="mt-1 text-danger">{serverError}</div>}
+        {serverEvents && serverEvents.length === 0 && (
+          <p className="text-surface-muted">{t('settings.diagnostics_server_empty')}</p>
+        )}
+        {serverEvents && serverEvents.length > 0 && (
+          <div className="max-h-48 space-y-1 overflow-y-auto">
+            {serverEvents.map((e) => {
+              const diagText = e.message; // error-text-scope: payload
+              return (
+                <div key={e.id} className="rounded border border-surface-border p-1.5">
+                  <div className="text-2xs text-surface-muted">
+                    {e.kind} · {e.client_version} · {e.created_at}
+                  </div>
+                  <div className="break-all text-surface-fg">{diagText}</div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {/* 桌面端免密解锁宽限期（S-1） */}
       {desktop && (

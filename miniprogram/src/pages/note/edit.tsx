@@ -26,6 +26,7 @@ import {
   PRESET_TEMPLATES,
   fillTemplatePlaceholders,
   formatDateTimeStamp,
+  type Template,
 } from '@dustnote/shared';
 import { PickSheet } from '../../components/PickSheet';
 import { getApi, useAuthStore, decryptNote, encryptNote, parseEnvelope } from '../../state/auth';
@@ -39,6 +40,7 @@ import { enqueueOffline, flushOfflineQueue, isNetworkError } from '../../lib/off
 import { toMergeable, type ConflictContext, type NoteMetadata } from '@dustnote/client-core';
 import { showEditableModal } from '../../lib/taro-extras';
 import { Icon } from '../../components/Icon';
+import { clientStateSync, getOwnDeviceId, useClientState } from '../../lib/client-state-sync';
 
 interface Folder {
   id: string;
@@ -104,6 +106,24 @@ export default function NoteEdit() {
   const [preview, setPreview] = useState(
     !(instance && instance.router && instance.router.params && instance.router.params.edit === '1')
   );
+  // 跨端操作状态（服务端 /client-state）：打开/编辑笔记双向同步
+  const clientState = useClientState();
+  useEffect(() => {
+    if (!id) return;
+    clientStateSync.setState({
+      openNoteId: id,
+      editingNoteId: preview ? null : id,
+      editing: !preview,
+    });
+  }, [id, preview]);
+  // 远端操作状态：其他端（或服务端管理台）切换编辑/预览 → 同步本端模式
+  useEffect(() => {
+    if (clientState.updatedBy === getOwnDeviceId()) return;
+    if (clientState.state.openNoteId !== id) return;
+    if (typeof clientState.state.editing !== 'boolean') return;
+    const wantPreview = !clientState.state.editing;
+    setPreview((prev) => (prev === wantPreview ? prev : wantPreview));
+  }, [clientState, id]);
   // 分享创建弹窗：可选密码 / 有效期
   const [shareOpen, setShareOpen] = useState(false);
   const [sharePwd, setSharePwd] = useState('');
@@ -261,18 +281,146 @@ ${text}`
     });
   };
 
-  /** 应用模板到当前笔记（预设模板，插入正文末尾——对齐安卓端工具栏模板按钮） */
-  const openApplyTemplate = () => {
+  /** 应用模板到当前笔记（预设 + 联机自定义模板，插入正文末尾——对齐安卓端工具栏模板按钮） */
+  const openApplyTemplate = async () => {
+    // 联机模式拉取自定义模板（GET /templates），与首页「从模板新建」同一口径；
+    // 此前这里只列内置预设，web/安卓创建的自定义模板在小程序编辑页看不到。
+    let custom: Template[] = [];
+    if (mode === 'online') {
+      try {
+        const r = await getApi().get<{ templates: Template[] }>('/templates');
+        custom = (r.templates ?? []).filter((tp) => !tp.isPreset);
+      } catch {
+        /* 拉取失败仍可用内置预设 */
+      }
+    }
+    const insert = (filled: string) => {
+      setContent((prev: string) => (prev.trim() ? `${prev}\n\n${filled}` : filled));
+      setSaveStatus('unsaved');
+    };
     setTplPick({
       title: t('editor.apply_template'),
-      items: PRESET_TEMPLATES.map((tp, i) => ({ key: String(i), label: `${tp.name}` })),
+      items: [
+        ...PRESET_TEMPLATES.map((tp, i) => ({ key: `p:${i}`, label: `${tp.name}` })),
+        ...custom.map((tp) => ({ key: `c:${tp.id}`, label: `${tp.name}` })),
+      ],
       onPick: (key) => {
         setTplPick(null);
-        const tpl = PRESET_TEMPLATES[Number(key)];
-        if (!tpl) return;
-        const filled = fillTemplatePlaceholders(tpl.content);
-        setContent((prev: string) => (prev.trim() ? `${prev}\n\n${filled}` : filled));
-        setSaveStatus('unsaved');
+        if (key.startsWith('p:')) {
+          const tpl = PRESET_TEMPLATES[Number(key.slice(2))];
+          if (!tpl) return;
+          insert(fillTemplatePlaceholders(tpl.content));
+          return;
+        }
+        const ct = custom.find((tp) => `c:${tp.id}` === key);
+        if (!ct || !masterKey) return;
+        void (async () => {
+          try {
+            const env = parseEnvelope(ct.content);
+            const pt = await decryptNote(masterKey, env);
+            insert(fillTemplatePlaceholders(pt.content));
+          } catch (err) {
+            Taro.showToast({ title: errorText(err), icon: 'none' });
+          }
+        })();
+      },
+      onClose: () => setTplPick(null),
+      cancelText: t('common.cancel'),
+    });
+  };
+
+  /** 编辑自定义模板元数据（联机）：PATCH /templates/:id（预设模板只读） */
+  const openEditTemplate = async () => {
+    if (mode !== 'online') {
+      Taro.showToast({ title: t('editor.tpl_online_only'), icon: 'none' });
+      return;
+    }
+    let custom: Template[] = [];
+    try {
+      const r = await getApi().get<{ templates: Template[] }>('/templates');
+      custom = (r.templates ?? []).filter((tp) => !tp.isPreset);
+    } catch (err) {
+      Taro.showToast({ title: errorText(err), icon: 'none' });
+      return;
+    }
+    if (custom.length === 0) {
+      Taro.showToast({ title: t('editor.tpl_empty'), icon: 'none' });
+      return;
+    }
+    setTplPick({
+      title: t('editor.edit_template'),
+      items: custom.map((tp) => ({ key: tp.id, label: tp.name })),
+      onPick: (id) => {
+        setTplPick(null);
+        const ct = custom.find((tp) => tp.id === id);
+        void (async () => {
+          const modal = await showEditableModal({
+            title: t('editor.edit_template'),
+            content: ct?.name ?? '',
+            placeholderText: t('editor.tpl_name_placeholder'),
+          });
+          if (!modal.confirm) return;
+          const name = (modal.content ?? '').trim().slice(0, 64);
+          if (!name) return;
+          try {
+            await getApi().patch(`/templates/${id}`, { name });
+            Taro.showToast({ title: t('editor.tpl_updated'), icon: 'success' });
+          } catch (err) {
+            if (isNetworkError(err)) {
+              try {
+                await enqueueOffline('PATCH', `/templates/${id}`, { name });
+                Taro.showToast({ title: t('editor.queued_offline'), icon: 'none' });
+                return;
+              } catch {
+                /* fallthrough */
+              }
+            }
+            Taro.showToast({ title: errorText(err), icon: 'none' });
+          }
+        })();
+      },
+      onClose: () => setTplPick(null),
+      cancelText: t('common.cancel'),
+    });
+  };
+
+  /** 删除自定义模板（联机）：PATCH/DELETE 仅对自定义模板开放（服务端预设只读） */
+  const openDeleteTemplate = async () => {
+    if (mode !== 'online') return;
+    let custom: Template[] = [];
+    try {
+      const r = await getApi().get<{ templates: Template[] }>('/templates');
+      custom = (r.templates ?? []).filter((tp) => !tp.isPreset);
+    } catch (err) {
+      Taro.showToast({ title: errorText(err), icon: 'none' });
+      return;
+    }
+    if (custom.length === 0) {
+      Taro.showToast({ title: t('editor.tpl_empty'), icon: 'none' });
+      return;
+    }
+    setTplPick({
+      title: t('editor.delete_template'),
+      items: custom.map((tp) => ({ key: tp.id, label: tp.name, danger: true })),
+      onPick: (id) => {
+        setTplPick(null);
+        void (async () => {
+          try {
+            await getApi().request('DELETE', `/templates/${id}`);
+            Taro.showToast({ title: t('editor.tpl_deleted'), icon: 'success' });
+          } catch (err) {
+            if (isNetworkError(err)) {
+              try {
+                await enqueueOffline('DELETE', `/templates/${id}`, undefined);
+                Taro.showToast({ title: t('editor.queued_offline'), icon: 'none' });
+                return;
+              } catch {
+                /* fallthrough */
+              }
+            }
+            Taro.showToast({ title: errorText(err), icon: 'none' });
+          }
+        })();
       },
       onClose: () => setTplPick(null),
       cancelText: t('common.cancel'),
@@ -307,15 +455,29 @@ ${text}`
     const name = (modal.content ?? '').trim() || title.slice(0, 60) || t('common.unnamed_note');
     if (!masterKey) return;
     const { json: cipherJson } = await encryptNote(masterKey, { title, content, tags });
-    await getApi().post('/templates', {
+    const body = {
       name: name.slice(0, 64),
       description: '',
       category: 'custom',
       icon: 'note',
       content: cipherJson,
       sortOrder: 100,
-    });
-    Taro.showToast({ title: t('editor.tpl_saved'), icon: 'success' });
+    };
+    try {
+      await getApi().post('/templates', body);
+      Taro.showToast({ title: t('editor.tpl_saved'), icon: 'success' });
+    } catch (err) {
+      if (isNetworkError(err)) {
+        try {
+          await enqueueOffline('POST', '/templates', body);
+          Taro.showToast({ title: t('editor.queued_offline'), icon: 'none' });
+          return;
+        } catch {
+          /* fallthrough */
+        }
+      }
+      throw err;
+    }
   };
 
   const save = useCallback(async () => {
@@ -486,6 +648,7 @@ ${text}`
   Taro.useUnload(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
     void saveRef.current?.();
+    clientStateSync.setState({ openNoteId: null, editingNoteId: null, editing: false });
   });
 
   const onManualSave = async () => {
@@ -866,7 +1029,7 @@ ${text}`
           />
 
           {preview ? (
-            <ScrollView scrollY className="flex-1">
+            <ScrollView scrollY className="flex-1" enhanced enablePassive scrollAnchoring>
               <View className="md-preview">
                 <Markdown content={content} onWikilink={(target) => void onWikilink(target)} />
               </View>
@@ -1052,7 +1215,7 @@ ${text}`
                 className="menu-item"
                 onClick={() => {
                   setMenuOpen(false);
-                  openApplyTemplate();
+                  void openApplyTemplate();
                 }}
               >
                 <Icon name="clipboard" size={16} />
@@ -1092,6 +1255,30 @@ ${text}`
                 >
                   <Icon name="archive" size={16} />
                   <Text>{t('editor.save_as_template')}</Text>
+                </View>
+              )}
+              {mode === 'online' && (
+                <View
+                  className="menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void openEditTemplate();
+                  }}
+                >
+                  <Icon name="pencil" size={16} />
+                  <Text>{t('editor.edit_template')}</Text>
+                </View>
+              )}
+              {mode === 'online' && (
+                <View
+                  className="menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void openDeleteTemplate();
+                  }}
+                >
+                  <Icon name="trash" size={16} />
+                  <Text>{t('editor.delete_template')}</Text>
                 </View>
               )}
               <View

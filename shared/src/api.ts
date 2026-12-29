@@ -181,7 +181,9 @@ export class ApiClient {
   patch<T>(path: string, body?: unknown) {
     return this.request<T>('PATCH', path, body);
   }
-  delete<T>(path: string) {
-    return this.request<T>('DELETE', path);
+  delete<T>(path: string, body?: unknown) {
+    // 服务端部分 DELETE 需要 JSON body（DELETE /account {confirm:true}、
+    // DELETE /note-tags {noteId,tagId}）；不带 body 的调用保持原语义
+    return this.request<T>('DELETE', path, body);
   }
 }

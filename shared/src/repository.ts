@@ -62,6 +62,15 @@ export interface CreateFolderInput {
   branch?: 'work' | 'personal' | null;
 }
 
+/** 更新文件夹元数据的入参（icon/branch/sortOrder；undefined = 不改） */
+export interface UpdateFolderInput {
+  name?: string;
+  icon?: string | null;
+  /** 仅顶层文件夹可改；子文件夹继承父分支 */
+  branch?: 'work' | 'personal' | null;
+  sortOrder?: number;
+}
+
 /** 全量备份导出结构（用于模式迁移 + 数据备份） */
 export interface BackupPayload {
   version: string;
@@ -127,6 +136,9 @@ export interface DataRepository {
 
   /** 移动文件夹到指定父级（null = 移到顶层） */
   moveFolder(id: string, parentId: string | null): Promise<void>;
+
+  /** 更新文件夹元数据（图标/分支/排序等）；可选，由支持该能力的实现提供 */
+  updateFolder?(id: string, patch: UpdateFolderInput): Promise<void>;
 
   /**
    * 按给定顺序重排同一父级下的文件夹（写回 sortOrder）。

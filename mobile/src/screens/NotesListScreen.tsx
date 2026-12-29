@@ -35,19 +35,14 @@ import { errorText } from '../lib/error-text';
 import {
   noteAad,
   PRESET_TEMPLATES,
-  encryptString,
-  randomBytes,
-  wrapKey,
-  toBase64Url,
   type NoteRow,
   type Folder,
   type Template,
   formatNoteStamp,
 } from '@dustnote/shared';
 import { useAuthStore } from '../state/auth';
-import { useModeStore, resolveBaseUrl } from '../lib/mode-store';
+import { useModeStore } from '../lib/mode-store';
 import { createRepository } from '../lib/repository';
-import { buildClientHeaders } from '../api';
 import { enqueueOffline, flushOfflineQueue, isNetworkError } from '../lib/offline-queue';
 import { decryptNote, packEnvelope } from '../lib/envelope';
 import { ensureDefaultContent } from '../lib/default-content';
@@ -56,7 +51,11 @@ import { useResponsiveLayout } from '../lib/useResponsiveLayout';
 import { Icon } from '../components/Icon';
 import { StatePlate } from '../components/StatePlate';
 import { loadTemplates, resolveTemplateContent } from '../lib/templates';
+import { createShareUrl, type CreateShareOptions } from '../lib/share';
+import { ShareOptionsModal } from '../components/ShareOptionsModal';
 import { LONG_LIST_PERF } from '../lib/list-perf';
+import { applyServerPreferences } from '../lib/prefs-sync';
+import { subscribeSyncEvents } from '../lib/sync-ws';
 
 interface NotePlaintext {
   title: string;
@@ -93,6 +92,8 @@ export function NotesListScreen() {
   // F10：解密循环的世代号——锁屏/卸载/新一次 load 都会把它顶掉,循环据此
   // 提前退出,避免用已被清除的 masterKey 空转整表（并防止对已卸载实例 setState）
   const loadGenRef = useRef(0);
+  // 服务端偏好只在本会话首次成功加载时应用一次（之后本机改动经设置页 PATCH 上行）
+  const prefsAppliedRef = useRef(false);
   useEffect(() => {
     return () => {
       loadGenRef.current += 1; // 卸载即让在途循环失效
@@ -195,6 +196,12 @@ export function NotesListScreen() {
       if (loadGenRef.current !== gen) return;
       setNotes(withPlain);
       setFolders(snapshot.folders ?? []);
+      // 服务端偏好跨设备同步（theme/mode/font/density/language/autoLock）：
+      // 首次成功加载应用一次，只读不回写（本机后续改动由设置页 PATCH）
+      if (!prefsAppliedRef.current && snapshot.preferences) {
+        prefsAppliedRef.current = true;
+        applyServerPreferences(snapshot.preferences);
+      }
       // 模板随列表一起刷新（联机模式下拉取用户自定义模板）
       void loadTemplates()
         .then(setTemplates)
@@ -228,6 +235,11 @@ export function NotesListScreen() {
       void load();
     }, [load])
   );
+
+  // WebSocket 广播（另一台设备改了笔记/分享）：300ms 防抖后触发一次列表重载
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useEffect(() => subscribeSyncEvents(() => void loadRef.current()), []);
 
   const filtered = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -331,9 +343,12 @@ export function NotesListScreen() {
     [repo, load, t]
   );
 
-  // 分享：与编辑器 onShare 同构（shareKey 本地生成、密钥 fragment 不回服务端）
+  // 分享：先选密码/有效期，再创建分享（shareKey 本地生成、密钥 fragment 不回服务端）
+  const [shareTarget, setShareTarget] = useState<NoteListItem | null>(null);
+  const [shareBusy, setShareBusy] = useState(false);
+
   const shareNote = useCallback(
-    async (item: NoteListItem) => {
+    (item: NoteListItem) => {
       if (!masterKey) {
         Alert.alert(t('common.hint'), t('editor.share_unlock_required'));
         return;
@@ -342,43 +357,35 @@ export function NotesListScreen() {
         Alert.alert(t('common.hint'), t('editor.share_online_only'));
         return;
       }
+      setShareTarget(item);
+    },
+    [masterKey, mode, t]
+  );
+
+  const confirmShareNote = useCallback(
+    async (opts: CreateShareOptions) => {
+      const item = shareTarget;
+      if (!masterKey || !item) return;
+      setShareBusy(true);
       try {
-        const shareKey = randomBytes(32);
         const plaintext: NotePlaintext = item.plain ?? {
           title: t('editor.untitled'),
           content: '',
           tags: [],
         };
-        const ciphertext = await encryptString(shareKey, JSON.stringify(plaintext));
-        const wrappedShareKey = await wrapKey(masterKey, shareKey);
-        const baseUrl = resolveBaseUrl().replace(/\/api\/v1$/, '');
-        const token = useAuthStore.getState().accessToken;
-        const clientHeaders = await buildClientHeaders();
-        const r = await fetch(`${baseUrl}/api/v1/shares`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-            ...clientHeaders,
-          },
-          body: JSON.stringify({
-            noteId: item.id,
-            ciphertext,
-            wrappedShareKey,
-          }),
+        const shareUrl = await createShareUrl(masterKey, item.id, plaintext, opts);
+        setShareTarget(null);
+        await Share.share({
+          message: shareUrl,
+          title: plaintext.title || t('editor.share_title'),
         });
-        const data = (await r.json()) as { token: string; error?: string; message?: string };
-        if (!r.ok) {
-          Alert.alert(t('editor.share_failed'), data.message ?? data.error ?? `HTTP ${r.status}`);
-          return;
-        }
-        const shareUrl = `${baseUrl}/share/${data.token}#${toBase64Url(shareKey)}`;
-        await Share.share({ message: shareUrl, title: plaintext.title || t('editor.share_title') });
       } catch (err) {
         Alert.alert(t('editor.share_failed'), errorText(err));
+      } finally {
+        setShareBusy(false);
       }
     },
-    [masterKey, mode, t]
+    [shareTarget, masterKey, t]
   );
 
   const doBatchMove = useCallback(
@@ -868,6 +875,15 @@ export function NotesListScreen() {
           </View>
         </View>
       </Modal>
+
+      <ShareOptionsModal
+        visible={shareTarget !== null}
+        busy={shareBusy}
+        onClose={() => {
+          if (!shareBusy) setShareTarget(null);
+        }}
+        onConfirm={(opts) => void confirmShareNote(opts)}
+      />
     </View>
   );
 }

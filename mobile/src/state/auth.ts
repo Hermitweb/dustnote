@@ -152,6 +152,8 @@ interface AuthStoreState {
   // actions: 通用
   init: () => Promise<void>;
   lock: () => void;
+  /** 联机模式退出登录：通知服务端吊销本设备刷新令牌并清除本机凭据（与 web logout 同口径） */
+  logout: () => Promise<void>;
   setAccessToken: (token: string) => void;
   /** setup / recover 完成后由用户确认已保存恢复码，再切到 unlocked 状态。
    *  setup* / recoverStandalone 不再自动设 unlocked，否则 App.tsx 会立即路由到
@@ -306,6 +308,31 @@ export const useAuthStore = create<AuthStoreState>((set, get) => ({
   setAccessToken(token: string) {
     setAccessToken(token);
     set({ accessToken: token });
+  },
+
+  async logout(): Promise<void> {
+    // 服务端吊销当前设备的 refresh token（失败不阻塞本机清理：本机凭据必须清干净）
+    if (useModeStore.getState().mode === 'online') {
+      await Promise.resolve(api.post('/auth/logout', {})).catch(() => undefined);
+    }
+    try {
+      await setRefreshToken(null);
+    } catch {
+      /* ignore */
+    }
+    setAccessToken(null);
+    set({
+      accessToken: null,
+      authState: 'needs_unlock',
+      masterKey: null,
+      // 退出登录后不再提供生物识别缓存直进：清 keychain 缓存的 masterKey（失败不阻塞）
+      hasBiometricCache: false,
+    });
+    try {
+      await Keychain.resetGenericPassword({ service: MASTER_KEYCHAIN_SERVICE });
+    } catch {
+      /* Keychain 不可用时无需额外处理 */
+    }
   },
 
   confirmSetupComplete() {

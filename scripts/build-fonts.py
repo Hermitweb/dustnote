@@ -60,7 +60,7 @@ def fetch(url: str) -> bytes:
 def download_woff2_subsets() -> list[tuple[str, str, str, str]]:
     """返回 [(子集名, 文件名, 下载 url, unicode-range), ...]，顺序与 Google 的 CSS 一致。"""
     css = fetch(CSS_URL).decode("utf-8")
-    blocks = re.findall(r"/\* ([a-z-]+) \*/\s*@font-face \{(.*?)\}", css, re.S)
+    blocks = re.findall(r"/\* ([a-z-]+) \*/\s*@font-face \{(.*?)\}", css, re.DOTALL)
     if not blocks:
         raise SystemExit("Google Fonts CSS 解析失败：没找到 @font-face 块")
     out = []

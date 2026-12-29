@@ -54,6 +54,7 @@ function mockDeps() {
   storeMock = {
     accessToken: 'tok-1',
     loadAll: vi.fn().mockResolvedValue(undefined),
+    syncSince: vi.fn().mockResolvedValue(undefined),
     applyRemoteNoteChanges: vi.fn().mockResolvedValue(undefined),
     flushQueue: vi.fn().mockResolvedValue(undefined),
     setOnline: vi.fn(),
@@ -230,7 +231,7 @@ describe('sync-ws.startSyncWs open 生命周期', () => {
     vi.useRealTimers();
   });
 
-  it('open → flushQueue 后 subscribe + loadAll + setOnline(true)', async () => {
+  it('open → flushQueue 后 subscribe + syncSince 增量 + setOnline(true)，30s 后全量对账', async () => {
     const ws = makeWsFactory();
     vi.stubGlobal('WebSocket', ws.Factory);
     Object.defineProperty(window, 'location', {
@@ -246,9 +247,33 @@ describe('sync-ws.startSyncWs open 生命周期', () => {
     // flushQueue 是 mockResolvedValue，.finally 同步微任务后触发
     await vi.advanceTimersByTimeAsync(0);
     expect(storeMock.flushQueue).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(inst.sent[0])).toEqual({ type: 'subscribe', channels: ['notes', 'shares'] });
-    expect(storeMock.loadAll).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(inst.sent[0])).toEqual({
+      type: 'subscribe',
+      channels: ['notes', 'shares', 'state'],
+    });
+    // 断线恢复走增量：先 syncSince,全量对账延迟 30s
+    expect(storeMock.syncSince).toHaveBeenCalledTimes(1);
+    expect(storeMock.loadAll).not.toHaveBeenCalled();
     expect(storeMock.setOnline).toHaveBeenCalledWith(true);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(storeMock.loadAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('stopSyncWs 清对账定时器：stop 后不再触发全量 loadAll', async () => {
+    const ws = makeWsFactory();
+    vi.stubGlobal('WebSocket', ws.Factory);
+    Object.defineProperty(window, 'location', {
+      value: { protocol: 'http:', host: 'h' },
+      writable: true,
+      configurable: true,
+    });
+    const mod = await importFresh();
+    mod.startSyncWs();
+    ws.instances[0].fire('open');
+    await vi.advanceTimersByTimeAsync(0);
+    mod.stopSyncWs();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(storeMock.loadAll).not.toHaveBeenCalled();
   });
 
   it('WebSocket 构造抛错 → scheduleReconnect（不抛给调用方）', async () => {

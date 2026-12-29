@@ -24,6 +24,12 @@ import { AUTO_LOCK_OPTIONS } from '@dustnote/shared';
 import { DENSITY_OPTIONS, FONT_OPTIONS } from '@dustnote/shared';
 import { getWindowBridge } from '@dustnote/shared';
 import { authedFetch, api } from '../lib/store-helpers';
+import { setup2fa, enable2fa, disable2fa, get2faStatus } from '../lib/totp-client';
+import {
+  applyAllowScreenshotSetting,
+  clientStateSync,
+  useClientState,
+} from '../lib/client-state-sync';
 import { errorText } from '../lib/error-text';
 import { downloadBlob } from '../lib/io-client';
 import {
@@ -88,6 +94,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   // 材质与极光：本机偏好，独立于 Preferences（见 lib/effect.ts）
   const { effect, aurora, setEffect, setAurora } = useEffectStore();
   const changePassword = useStore((s) => s.changePassword);
+  const rotateRecoveryCode = useStore((s) => s.rotateRecoveryCode);
   const switchMode = useStore((s) => s.switchMode);
 
   const [showImportExport, setShowImportExport] = useState(false);
@@ -97,6 +104,14 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const [devicesLoading, setDevicesLoading] = useState(false);
   const [devicesError, setDevicesError] = useState<string | null>(null);
   const [kickTargetId, setKickTargetId] = useState<string | null>(null);
+  // 注销其他设备（DELETE /devices）
+  const [revokeOthersConfirm, setRevokeOthersConfirm] = useState(false);
+  const [revokeOthersBusy, setRevokeOthersBusy] = useState(false);
+  // 两步验证（TOTP，联机模式）
+  const totpEnabled = useStore((s) => s.totpEnabled);
+  const [totpSecret, setTotpSecret] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [totpBusy, setTotpBusy] = useState(false);
   // 删除账户（联机模式，GDPR Article 17）：两步确认
   const [deleteConfirmStep, setDeleteConfirmStep] = useState<1 | 2 | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -107,6 +122,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const [curPw, setCurPw] = useState('');
   const [newPw, setNewPw] = useState('');
   const [confirmPw, setConfirmPw] = useState('');
+  // 恢复码轮换
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+  const [newRecoveryCode, setNewRecoveryCode] = useState<string | null>(null);
 
   // 导出账户数据（联机模式，GDPR Article 20）：服务端返回账户元数据 + 密文笔记，
   // 客户端原样落盘。密文只有用户主密码能解，导出文件不外泄可读内容。
@@ -134,12 +152,17 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const [switchConfirm, setSwitchConfirm] = useState<AppMode | null>(null);
   const [showShares, setShowShares] = useState(false);
   const pwaInstall = usePwaInstall();
+  // 跨端功能配置/操作状态（服务端 /client-state 同步）
+  const clientState = useClientState();
+  const allowScreenshot = clientState.settings.allowScreenshot === true;
+  const diagEnabled =
+    typeof clientState.settings.diagnosticsEnabled === 'boolean'
+      ? clientState.settings.diagnosticsEnabled
+      : getDiagnosticsEnabled();
 
   // 服务器地址配置
   const [apiBase, setApiBase] = useState(getConfig().apiBase);
   const [apiSaved, setApiSaved] = useState(false);
-  // 诊断上报开关（P0-4）；重新开启时顺带补投积压
-  const [diagEnabled, setDiagEnabled] = useState(() => getDiagnosticsEnabled());
   useEffect(() => {
     void loadConfig().then((c) => {
       // 已联机时回填当前实际连接的服务器地址：优先模式存储里记录的地址，
@@ -173,16 +196,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const desktopEnv = isTauri();
   const [autostartEnabled, setAutostartEnabled] = useState(false);
   const [autostartBusy, setAutostartBusy] = useState(false);
-  // 允许截屏(桌面端 content protection 用户开关;默认关=防截屏)
-  const [allowScreenshot, setAllowScreenshot] = useState(false);
 
   useEffect(() => {
     if (!desktopEnv) return;
-    try {
-      setAllowScreenshot(localStorage.getItem('dustnote_allow_screenshot') === '1');
-    } catch {
-      /* ignore */
-    }
     const api = getAutostartApi();
     if (!api) return;
     void withTimeout(api.isEnabled(), 5000)
@@ -241,6 +257,90 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
     }
   };
 
+  // 注销除当前设备外的所有设备（服务端 DELETE /devices）
+  const revokeOtherDevices = async () => {
+    setRevokeOthersBusy(true);
+    try {
+      await api().delete<{ ok: boolean; revokedCount: number }>('/devices');
+      setDevices((prev) => prev.map((d) => (d.isCurrent ? d : { ...d, hasRefreshToken: false })));
+      toast.success(t('settings.devices_revoked_others'));
+    } catch (err) {
+      toast.error(t('settings.revoke_other_fail', { reason: errorText(err) }));
+    } finally {
+      setRevokeOthersBusy(false);
+      setRevokeOthersConfirm(false);
+    }
+  };
+
+  // ========== 两步验证（TOTP） ==========
+  useEffect(() => {
+    if (appMode !== 'online') return;
+    let cancelled = false;
+    void get2faStatus()
+      .then((r) => {
+        if (!cancelled) useStore.setState({ totpEnabled: r.enabled });
+      })
+      .catch(() => {
+        /* 状态读取失败不阻塞设置页：保留 store 中解锁时拿到的值 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [appMode]);
+
+  const handleSetup2fa = async () => {
+    if (totpBusy) return;
+    setTotpBusy(true);
+    try {
+      const r = await setup2fa();
+      setTotpSecret(r.secret);
+      setTotpCode('');
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
+  const handleEnable2fa = async () => {
+    if (totpCode.trim().length !== 6) {
+      toast.error(t('settings.totp_code_required'));
+      return;
+    }
+    if (totpBusy) return;
+    setTotpBusy(true);
+    try {
+      await enable2fa(totpCode.trim());
+      useStore.setState({ totpEnabled: true });
+      setTotpSecret('');
+      setTotpCode('');
+      toast.success(t('settings.totp_enabled_ok'));
+    } catch (err) {
+      toast.error(t('settings.totp_enable_fail', { reason: errorText(err) }));
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
+  const handleDisable2fa = async () => {
+    if (totpCode.trim().length !== 6) {
+      toast.error(t('settings.totp_code_required'));
+      return;
+    }
+    if (totpBusy) return;
+    setTotpBusy(true);
+    try {
+      await disable2fa(totpCode.trim());
+      useStore.setState({ totpEnabled: false });
+      setTotpCode('');
+      toast.success(t('settings.totp_disabled_ok'));
+    } catch (err) {
+      toast.error(t('settings.totp_disable_fail', { reason: errorText(err) }));
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
   // ========== 删除账户（GDPR Article 17） ==========
   const deleteAccount = async () => {
     setDeleteBusy(true);
@@ -269,6 +369,20 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
     } finally {
       setDeleteBusy(false);
       setDeleteConfirmStep(null);
+    }
+  };
+
+  const handleRotateRecoveryCode = async () => {
+    if (recoveryBusy) return;
+    setRecoveryBusy(true);
+    try {
+      const code = await rotateRecoveryCode();
+      setNewRecoveryCode(code);
+      toast.success(t('settings.recovery_rotate_done'));
+    } catch (err) {
+      toast.error(`${t('settings.recovery_rotate_failed')}: ${errorText(err)}`);
+    } finally {
+      setRecoveryBusy(false);
     }
   };
 
@@ -658,6 +772,117 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
               </div>
             </div>
 
+            {/* 恢复码轮换（仅联机模式） */}
+            {appMode === 'online' && (
+              <div>
+                <label className="mb-2 block text-xs font-semibold text-surface-muted">
+                  {t('settings.recovery_rotate')}
+                </label>
+                <div className="space-y-2 rounded-lg border-2 border-surface-border p-3">
+                  <p className="text-xs text-surface-muted">{t('settings.recovery_rotate_hint')}</p>
+                  {newRecoveryCode ? (
+                    <>
+                      <div className="text-xs font-semibold text-surface-fg">
+                        {t('settings.recovery_rotate_new_label')}
+                      </div>
+                      <div className="select-all rounded-lg bg-surface-bg px-3 py-2 font-mono text-base tracking-wider text-surface-fg">
+                        {newRecoveryCode}
+                      </div>
+                      <button
+                        onClick={() => setNewRecoveryCode(null)}
+                        className="w-full rounded-lg bg-accent-strong px-3 py-2 text-sm font-medium text-accent-strong-on hover:bg-accent-strong-hover"
+                      >
+                        {t('settings.recovery_rotate_done')}
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      onClick={() => void handleRotateRecoveryCode()}
+                      disabled={recoveryBusy}
+                      className="w-full rounded-lg border border-surface-border px-3 py-2 text-sm text-surface-fg hover:bg-surface-bg disabled:opacity-50"
+                    >
+                      {recoveryBusy ? t('common.loading') : t('settings.recovery_rotate_btn')}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* 两步验证（TOTP，仅联机模式） */}
+            {appMode === 'online' && (
+              <div>
+                <label className="mb-2 block text-xs font-semibold text-surface-muted">
+                  {t('settings.totp_title')}
+                </label>
+                <div className="space-y-2 rounded-lg border-2 border-surface-border p-3">
+                  <div className="text-sm text-surface-fg">
+                    {totpEnabled ? t('settings.totp_status_on') : t('settings.totp_status_off')}
+                  </div>
+                  {!totpEnabled ? (
+                    totpSecret ? (
+                      <>
+                        <p className="text-xs text-surface-muted">
+                          {t('settings.totp_setup_hint')}
+                        </p>
+                        <div className="text-xs text-surface-muted">
+                          {t('settings.totp_secret_label')}
+                        </div>
+                        <code className="block break-all rounded bg-surface-bg px-2 py-1 text-center font-mono text-sm text-surface-fg">
+                          {totpSecret}
+                        </code>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={totpCode}
+                          onChange={(e) => setTotpCode(e.target.value)}
+                          placeholder={t('settings.totp_code_placeholder')}
+                          className="w-full rounded-lg border border-surface-border bg-surface-bg px-3 py-2 text-sm"
+                        />
+                        <button
+                          onClick={() => void handleEnable2fa()}
+                          disabled={totpBusy}
+                          className="w-full rounded-lg bg-accent-strong px-3 py-2 text-sm font-medium text-accent-strong-on hover:bg-accent-strong-hover disabled:opacity-50"
+                        >
+                          {totpBusy ? t('common.loading') : t('settings.totp_enable_btn')}
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        onClick={() => void handleSetup2fa()}
+                        disabled={totpBusy}
+                        className="w-full rounded-lg bg-accent-strong px-3 py-2 text-sm font-medium text-accent-strong-on hover:bg-accent-strong-hover disabled:opacity-50"
+                      >
+                        {totpBusy ? t('common.loading') : t('settings.totp_setup_btn')}
+                      </button>
+                    )
+                  ) : (
+                    <>
+                      <p className="text-xs text-surface-muted">
+                        {t('settings.totp_disable_hint')}
+                      </p>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={totpCode}
+                        onChange={(e) => setTotpCode(e.target.value)}
+                        placeholder={t('settings.totp_code_placeholder')}
+                        className="w-full rounded-lg border border-surface-border bg-surface-bg px-3 py-2 text-sm"
+                      />
+                      <button
+                        onClick={() => void handleDisable2fa()}
+                        disabled={totpBusy}
+                        className="w-full rounded-lg border border-danger/30 px-3 py-2 text-sm font-medium text-danger hover:bg-danger-soft disabled:opacity-50"
+                      >
+                        {totpBusy ? t('common.loading') : t('settings.totp_disable_btn')}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* 退出登录（清除本机凭据）——技术债清理：此前无登出入口,
                 30 天 refresh token 常驻本机（桌面端在 localStorage） */}
             <div>
@@ -725,6 +950,15 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                       )}
                     </div>
                   ))}
+                  {devices.some((d) => !d.isCurrent && d.hasRefreshToken) && (
+                    <button
+                      onClick={() => setRevokeOthersConfirm(true)}
+                      disabled={revokeOthersBusy}
+                      className="w-full rounded-lg border border-danger/30 px-3 py-2 text-xs font-medium text-danger hover:bg-danger-soft disabled:opacity-50"
+                    >
+                      {revokeOthersBusy ? t('common.loading') : t('settings.revoke_other_devices')}
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -887,15 +1121,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                   type="button"
                   onClick={() => {
                     const next = !allowScreenshot;
-                    setAllowScreenshot(next);
-                    try {
-                      localStorage.setItem('dustnote_allow_screenshot', next ? '1' : '0');
-                    } catch {
-                      /* ignore */
-                    }
-                    const api = getWindowBridge().__dustnoteSetContentProtected;
-                    // 语义:set_content_protected(true)=防护开启=禁止截屏
-                    api?.(!next);
+                    // 统一存服务端 /client-state：本端立即生效并上传，其他端实时收到
+                    clientStateSync.setSettings({ allowScreenshot: next });
+                    applyAllowScreenshotSetting(next);
                   }}
                   className={`flex w-full items-center justify-between rounded-lg border-2 px-3 py-2 text-sm transition-colors ${
                     allowScreenshot
@@ -962,8 +1190,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                   type="button"
                   onClick={() => {
                     const next = !diagEnabled;
+                    // 同步到服务端 /client-state，并保留本机 localStorage 立即生效
+                    clientStateSync.setSettings({ diagnosticsEnabled: next });
                     setDiagnosticsEnabled(next);
-                    setDiagEnabled(next);
                     if (next) void flushErrorReports();
                   }}
                   className={`flex w-full items-center justify-between rounded-lg border-2 px-3 py-2 text-sm transition-colors ${
@@ -1119,6 +1348,17 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             void kickDevice(id);
           }}
           onCancel={() => setKickTargetId(null)}
+        />
+      )}
+
+      {revokeOthersConfirm && (
+        <ConfirmDialog
+          title={t('settings.revoke_other_devices')}
+          message={t('settings.revoke_other_devices_confirm')}
+          confirmLabel={revokeOthersBusy ? t('common.loading') : t('settings.revoke_other_devices')}
+          variant="danger"
+          onConfirm={() => void revokeOtherDevices()}
+          onCancel={() => setRevokeOthersConfirm(false)}
         />
       )}
 

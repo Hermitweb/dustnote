@@ -34,8 +34,8 @@ import { useModeStore } from '../lib/mode-store';
 import { createRepository } from '../lib/repository';
 import { errorText } from '../lib/error-text';
 import { useColors } from '../theme';
-import { Icon } from '../components/Icon';
-import { MAX_FOLDER_DEPTH, type IconName } from '@dustnote/shared';
+import { Icon, IconOrText } from '../components/Icon';
+import { MAX_FOLDER_DEPTH, isIconName, type IconName } from '@dustnote/shared';
 import { StatePlate } from '../components/StatePlate';
 import { LONG_LIST_PERF } from '../lib/list-perf';
 
@@ -52,6 +52,20 @@ interface Folder {
 
 const BRANCH_ICON: Record<string, IconName> = { work: 'briefcase', personal: 'archive' };
 
+/** 文件夹可选图标（emoji 文本） */
+const FOLDER_ICONS = [
+  'folder',
+  'note',
+  'briefcase',
+  'archive',
+  'star',
+  'tag',
+  'layers',
+  'cloud',
+  'rocket',
+  'shield-check',
+];
+
 export function FoldersScreen() {
   const { t } = useTranslation();
   const colors = useColors();
@@ -63,9 +77,15 @@ export function FoldersScreen() {
   const [newName, setNewName] = useState('');
   // 创建参数：父级（null=顶层）
   const [parentSel, setParentSel] = useState<string | null>(null);
-  // 重命名 / 移动
+  // 顶层文件夹分支（work / personal）
+  const [branchSel, setBranchSel] = useState<'work' | 'personal'>('work');
+  // 新建文件夹图标
+  const [createIcon, setCreateIcon] = useState('folder');
+  // 重命名 / 编辑 / 移动
   const [renaming, setRenaming] = useState<Folder | null>(null);
   const [renameText, setRenameText] = useState('');
+  const [renameIcon, setRenameIcon] = useState('folder');
+  const [renameBranch, setRenameBranch] = useState<'work' | 'personal'>('work');
   const [moving, setMoving] = useState<Folder | null>(null);
   // 行操作菜单（自定义 Modal，可 ✕ / 遮罩关闭）
   // 树形展开状态
@@ -143,6 +163,8 @@ export function FoldersScreen() {
       const id = await repo.createFolder({
         name,
         parentId: parentSel,
+        icon: createIcon,
+        ...(parent ? {} : { branch: branchSel }),
       });
       setFolders((prev) => [
         ...prev,
@@ -150,11 +172,11 @@ export function FoldersScreen() {
           id,
           name,
           parentId: parentSel,
-          icon: null,
+          icon: createIcon,
           sortOrder: 0,
           createdAt: new Date().toISOString(),
           depth: parent ? (parent.depth ?? 1) + 1 : 1,
-          branch: parent ? (parent.branch ?? null) : null,
+          branch: parent ? (parent.branch ?? null) : branchSel,
         },
       ]);
       setNewName('');
@@ -215,14 +237,70 @@ export function FoldersScreen() {
     if (!renaming) return;
     const name = renameText.trim();
     if (!name) return;
+    const isTop = renaming.parentId === null;
     try {
-      await repo.renameFolder(renaming.id, name);
-      setFolders((prev) => prev.map((f) => (f.id === renaming.id ? { ...f, name } : f)));
+      if (repo.updateFolder) {
+        await repo.updateFolder(renaming.id, {
+          name,
+          icon: renameIcon,
+          ...(isTop ? { branch: renameBranch } : {}),
+        });
+      } else {
+        await repo.renameFolder(renaming.id, name);
+      }
+      setFolders((prev) =>
+        prev.map((f) =>
+          f.id === renaming.id
+            ? { ...f, name, icon: renameIcon, ...(isTop ? { branch: renameBranch } : {}) }
+            : isTop && f.parentId === renaming.id
+              ? { ...f, branch: renameBranch }
+              : f
+        )
+      );
       setRenaming(null);
     } catch (err) {
       Alert.alert(t('folders.rename_failed'), errorText(err));
     }
   };
+
+  /** 同级文件夹排序：按 sortOrder 重排后与相邻项交换 */
+  const moveOrder = async (folder: Folder, delta: -1 | 1) => {
+    const siblings = folders
+      .filter((f) => f.parentId === folder.parentId)
+      .slice()
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt));
+    const idx = siblings.findIndex((f) => f.id === folder.id);
+    const nextIdx = idx + delta;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= siblings.length) return;
+    const reordered = siblings.slice();
+    [reordered[idx], reordered[nextIdx]] = [reordered[nextIdx], reordered[idx]];
+    try {
+      for (let i = 0; i < reordered.length; i++) {
+        const target = reordered[i];
+        if (target.sortOrder === i) continue;
+        if (repo.updateFolder) {
+          await repo.updateFolder(target.id, { sortOrder: i });
+        }
+        setFolders((prev) => prev.map((f) => (f.id === target.id ? { ...f, sortOrder: i } : f)));
+      }
+    } catch (err) {
+      Alert.alert(t('folders.sort_failed'), errorText(err));
+      void load();
+    }
+  };
+
+  const sortedFolders = useMemo(
+    () =>
+      folders
+        .slice()
+        .sort(
+          (a, b) =>
+            a.sortOrder - b.sortOrder ||
+            a.createdAt.localeCompare(b.createdAt) ||
+            a.name.localeCompare(b.name)
+        ),
+    [folders]
+  );
 
   const handleMove = async (targetParentId: string | null) => {
     if (!moving) return;
@@ -297,8 +375,42 @@ export function FoldersScreen() {
         </ScrollView>
       </View>
 
+      {/* 顶层文件夹分支选择（子文件夹继承父分支） */}
+      {parentSel === null ? (
+        <View style={styles.metaBar}>
+          <Text style={styles.metaLabel}>{t('folders.branch_label')}</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
+            {(['work', 'personal'] as const).map((b) => (
+              <Chip
+                key={b}
+                label={t(`folders.branch_${b}`)}
+                active={branchSel === b}
+                onPress={() => setBranchSel(b)}
+                styles={styles}
+              />
+            ))}
+          </ScrollView>
+        </View>
+      ) : null}
+
+      {/* 新建图标选择 */}
+      <View style={styles.metaBar}>
+        <Text style={styles.metaLabel}>{t('folders.icon_label')}</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
+          {FOLDER_ICONS.map((ic) => (
+            <Chip
+              key={ic}
+              label={ic}
+              active={createIcon === ic}
+              onPress={() => setCreateIcon(ic)}
+              styles={styles}
+            />
+          ))}
+        </ScrollView>
+      </View>
+
       <FlatList
-        data={folders.filter((f) => {
+        data={sortedFolders.filter((f) => {
           // 树形：只显示顶层 + 已展开的子文件夹
           if ((f.depth ?? 1) === 1) return true;
           return f.parentId && expanded.has(f.parentId);
@@ -331,7 +443,15 @@ export function FoldersScreen() {
                     {isExpanded ? '▼' : '▶'}
                   </Text>
                 ) : null}
-                <Icon name="folder" size={18} color={colors.muted} />
+                {item.icon ? (
+                  <IconOrText value={item.icon} size={18} />
+                ) : (
+                  <Icon
+                    name={BRANCH_ICON[item.branch ?? 'work'] ?? 'folder'}
+                    size={18}
+                    color={colors.muted}
+                  />
+                )}
                 <Text style={styles.rowName} numberOfLines={1}>
                   {item.name}
                   {hasChildren ? ` (${folders.filter((f) => f.parentId === item.id).length})` : ''}
@@ -350,9 +470,27 @@ export function FoldersScreen() {
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.rowAction}
+                onPress={() => void moveOrder(item, -1)}
+                hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+                accessibilityLabel={t('folders.move_up')}
+              >
+                <Text style={styles.sortArrow}>↑</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.rowAction}
+                onPress={() => void moveOrder(item, 1)}
+                hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+                accessibilityLabel={t('folders.move_down')}
+              >
+                <Text style={styles.sortArrow}>↓</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.rowAction}
                 onPress={() => {
                   setRenaming(item);
                   setRenameText(item.name);
+                  setRenameIcon(item.icon || 'folder');
+                  setRenameBranch(item.branch ?? 'work');
                 }}
                 hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
               >
@@ -405,6 +543,34 @@ export function FoldersScreen() {
               returnKeyType="done"
               onSubmitEditing={() => void handleRename()}
             />
+            <Text style={styles.modalHint}>{t('folders.icon_label')}</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              {FOLDER_ICONS.map((ic) => (
+                <Chip
+                  key={ic}
+                  label={ic}
+                  active={renameIcon === ic}
+                  onPress={() => setRenameIcon(ic)}
+                  styles={styles}
+                />
+              ))}
+            </ScrollView>
+            {renaming?.parentId === null ? (
+              <>
+                <Text style={styles.modalHint}>{t('folders.branch_label')}</Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {(['work', 'personal'] as const).map((b) => (
+                    <Chip
+                      key={b}
+                      label={t(`folders.branch_${b}`)}
+                      active={renameBranch === b}
+                      onPress={() => setRenameBranch(b)}
+                      styles={styles}
+                    />
+                  ))}
+                </View>
+              </>
+            ) : null}
             <View style={styles.modalActions}>
               <TouchableOpacity style={styles.modalBtn} onPress={() => setRenaming(null)}>
                 <Text style={styles.modalBtnCancel}>{t('common.cancel')}</Text>
@@ -526,9 +692,13 @@ function Chip({
 }) {
   return (
     <TouchableOpacity style={[styles.chip, active && styles.chipActive]} onPress={onPress}>
-      <Text style={[styles.chipText, active && styles.chipTextActive]} numberOfLines={1}>
-        {label}
-      </Text>
+      {isIconName(label) ? (
+        <IconOrText value={label} size={14} />
+      ) : (
+        <Text style={[styles.chipText, active && styles.chipTextActive]} numberOfLines={1}>
+          {label}
+        </Text>
+      )}
     </TouchableOpacity>
   );
 }
@@ -614,6 +784,7 @@ function makeStyles(c: ReturnType<typeof useColors>) {
     modalTitle: { fontSize: 16, fontWeight: '600', color: c.fg },
     rowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', minWidth: 0 },
     rowAction: { paddingHorizontal: 3 },
+    sortArrow: { fontSize: 14, color: c.muted },
     modalHint: { fontSize: 12, color: c.muted },
     modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 12 },
     modalBtn: { paddingVertical: 6, paddingHorizontal: 12 },
