@@ -2,17 +2,17 @@
 
 <!-- status-probe:start -->
 
-> 最近拨测：2026-12-31 23:02 UTC · 🟢 全部通过 · 期望版本 v2.5.56
+> 最近拨测：2027-01-01 04:57 UTC · 🟢 全部通过 · 期望版本 v2.5.56
 
 **当前状态：🟢 正常** — 线上 **v2.5.56**（探针判定，非人工声明）
 
 | 探测项 | 结果 | 耗时 | HTTP | 说明 |
 | --- | --- | --- | --- | --- |
-| health | ✅ | 396ms | 200 |  |
-| update-manifest | ✅ | 82ms | 200 |  |
-| web | ✅ | 29ms | 200 |  |
-| csp-page | ✅ | 26ms | 200 |  |
-| share-api | ✅ | 34ms | 404 |  |
+| health | ✅ | 894ms | 200 |  |
+| update-manifest | ✅ | 645ms | 200 |  |
+| web | ✅ | 47ms | 200 |  |
+| csp-page | ✅ | 46ms | 200 |  |
+| share-api | ✅ | 51ms | 404 |  |
 | http-plaintext:80 | ✅ | 0ms | 301 | 明文已收口（status=301） |
 | http-plaintext:8080 | ✅ | 0ms | - | 明文不可达（该端口未对外发布）：fetch failed |
 
